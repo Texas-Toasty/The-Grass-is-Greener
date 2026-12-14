@@ -1,0 +1,62 @@
+@page "/services"
+@inject IDbContextFactory<GrassIsGreenerDbContext> DbFactory
+
+<PageTitle>Services &amp; Pricing | The Grass is Greener</PageTitle>
+
+<h1>Services &amp; Pricing</h1>
+<p class="lead">
+    Serving the Fargo-Moorhead area. No account needed to browse.
+</p>
+
+@if (offerings is null)
+{
+    <p><em>Loading services...</em></p>
+}
+else if (offerings.Count == 0)
+{
+    <div class="alert alert-info">Our service list is being updated. Please check back soon.</div>
+}
+else
+{
+    <div class="row">
+        @foreach (var offering in offerings)
+        {
+            <div class="col-md-6 col-lg-4 mb-4">
+                <div class="card h-100">
+                    <div class="card-body d-flex flex-column">
+                        <h2 class="card-title h4">@offering.Name</h2>
+                        @if (offering.RequiresSeasonalContract)
+                        {
+                            <span class="badge text-bg-success align-self-start mb-2">Recurring seasonal contract</span>
+                        }
+                        <p class="card-text">@offering.Description</p>
+                        <p class="fs-5 mt-auto mb-3">
+                            Starting at <strong>@offering.StandardBasePrice.ToString("C")</strong>
+                            <small class="text-muted">@offering.PricingUnit</small>
+                        </p>
+                        <a class="btn btn-primary" href="@($"quote?service={offering.ServiceCategory}")">Request a Quote</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <p class="text-muted">
+        Mowing and snow removal are offered only as recurring seasonal contracts; one-time bookings are not available.
+        Commercial pricing and scheduling are confirmed by our office after your quote request.
+    </p>
+}
+
+@code {
+    private List<ServiceOffering>? offerings;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        offerings = await db.ServiceOfferings
+            .AsNoTracking()
+            .Where(o => o.IsActive)
+            .OrderBy(o => o.ServiceCategory)
+            .ToListAsync();
+    }
+}
