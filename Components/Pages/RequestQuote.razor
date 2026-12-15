@@ -1,0 +1,187 @@
+@page "/quote"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject QuoteRequestService QuoteService
+
+<PageTitle>Request a Quote | The Grass is Greener</PageTitle>
+
+<h1>Request a Quote</h1>
+
+@if (result is { Success: true })
+{
+    <div class="alert alert-success" role="status">
+        <h2 class="h4">Thanks, your request has been received.</h2>
+        <p>Your reference number is <strong>@result.ReferenceNumber</strong>. Please keep it for any follow-up.</p>
+        <p class="mb-0">@result.FollowUpMessage</p>
+    </div>
+    <a class="btn btn-primary" href="services">Back to services</a>
+}
+else
+{
+    <p class="lead">Tell us about your property and we'll get back to you with an estimate.</p>
+    <p class="text-muted">We currently serve the Fargo-Moorhead area only.</p>
+
+    <EditForm EditContext="editContext" OnValidSubmit="SubmitAsync" class="col-lg-7">
+        <DataAnnotationsValidator />
+
+        @if (unexpectedError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@unexpectedError</div>
+        }
+
+        <div class="mb-3">
+            <label for="fullName" class="form-label">Full name</label>
+            <InputText id="fullName" class="form-control" @bind-Value="model.FullName" autocomplete="name" />
+            <ValidationMessage For="() => model.FullName" />
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label for="phone" class="form-label">Phone number</label>
+                <InputText id="phone" type="tel" class="form-control" @bind-Value="model.PhoneNumber" autocomplete="tel" />
+                <ValidationMessage For="() => model.PhoneNumber" />
+            </div>
+            <div class="col-md-6 mb-3">
+                <label for="email" class="form-label">Email address</label>
+                <InputText id="email" type="email" class="form-control" @bind-Value="model.EmailAddress" autocomplete="email" />
+                <ValidationMessage For="() => model.EmailAddress" />
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-8 mb-3">
+                <label for="street" class="form-label">Property street address</label>
+                <InputText id="street" class="form-control" @bind-Value="model.StreetAddress" autocomplete="street-address" />
+                <ValidationMessage For="() => model.StreetAddress" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label for="zip" class="form-label">ZIP code</label>
+                <InputText id="zip" class="form-control" @bind-Value="model.ZipCode" autocomplete="postal-code" />
+                <ValidationMessage For="() => model.ZipCode" />
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label for="propertyType" class="form-label">Property type</label>
+                <InputSelect id="propertyType" class="form-select" @bind-Value="model.PropertyType">
+                    @foreach (var type in Enum.GetValues<PropertyType>())
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-6 mb-3">
+                <label for="service" class="form-label">Service</label>
+                <InputSelect id="service" class="form-select" @bind-Value="model.ServiceCategory">
+                    @foreach (var category in Enum.GetValues<ServiceCategory>())
+                    {
+                        <option value="@category">@ServiceLabel(category)</option>
+                    }
+                </InputSelect>
+            </div>
+        </div>
+
+        @if (model.PropertyType == PropertyType.Commercial)
+        {
+            <div class="alert alert-info">
+                Commercial pricing and scheduling are reviewed and confirmed by our office.
+            </div>
+        }
+
+        @if (QuoteRequestService.RequiresSeasonalContract(model.ServiceCategory))
+        {
+            <div class="form-check mb-3">
+                <InputCheckbox id="seasonal" class="form-check-input" @bind-Value="model.AcceptsSeasonalContract" />
+                <label for="seasonal" class="form-check-label">
+                    I understand that @ServiceLabel(model.ServiceCategory).ToLowerInvariant() is offered as a recurring
+                    seasonal contract (one-time bookings are not available).
+                </label>
+                <div><ValidationMessage For="() => model.AcceptsSeasonalContract" /></div>
+            </div>
+        }
+
+        <div class="mb-3">
+            <label for="notes" class="form-label">Property notes <span class="text-muted">(optional)</span></label>
+            <InputTextArea id="notes" class="form-control" rows="3" @bind-Value="model.PropertyNotes" />
+            <ValidationMessage For="() => model.PropertyNotes" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@submitting">
+            @(submitting ? "Submitting..." : "Submit Quote Request")
+        </button>
+    </EditForm>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "service")]
+    public string? ServiceQuery { get; set; }
+
+    private readonly QuoteSubmission model = new();
+    private EditContext editContext = default!;
+    private ValidationMessageStore serverMessages = default!;
+    private QuoteSubmissionResult? result;
+    private string? unexpectedError;
+    private bool submitting;
+
+    protected override void OnInitialized()
+    {
+        if (Enum.TryParse<ServiceCategory>(ServiceQuery, ignoreCase: true, out var preselected)
+            && Enum.IsDefined(preselected))
+        {
+            model.ServiceCategory = preselected;
+        }
+
+        editContext = new EditContext(model);
+        serverMessages = new ValidationMessageStore(editContext);
+
+        // Server-side errors must not block the next submit once the user edits the form.
+        editContext.OnValidationRequested += HandleValidationRequested;
+        editContext.OnFieldChanged += HandleFieldChanged;
+    }
+
+    private void HandleValidationRequested(object? sender, ValidationRequestedEventArgs e) => serverMessages.Clear();
+
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs e) => serverMessages.Clear(e.FieldIdentifier);
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        unexpectedError = null;
+        try
+        {
+            var outcome = await QuoteService.SubmitAsync(model);
+            if (outcome.Success)
+            {
+                result = outcome;
+                return;
+            }
+
+            foreach (var (field, message) in outcome.FieldErrors)
+            {
+                serverMessages.Add(editContext.Field(field), message);
+            }
+            editContext.NotifyValidationStateChanged();
+        }
+        catch (Exception)
+        {
+            unexpectedError = "Something went wrong while submitting your request. Please try again.";
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string ServiceLabel(ServiceCategory category) => category switch
+    {
+        ServiceCategory.SnowRemoval => "Snow Removal",
+        _ => category.ToString()
+    };
+
+    public void Dispose()
+    {
+        editContext.OnValidationRequested -= HandleValidationRequested;
+        editContext.OnFieldChanged -= HandleFieldChanged;
+    }
+}
