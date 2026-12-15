@@ -18,6 +18,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<QuoteRequestService>();
 builder.Services.AddScoped<CustomerAccountService>();
 builder.Services.AddScoped<ContactInquiryService>();
+builder.Services.AddScoped<AnonymousReviewService>();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

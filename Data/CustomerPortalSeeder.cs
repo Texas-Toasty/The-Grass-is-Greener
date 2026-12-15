@@ -89,6 +89,45 @@ public static class CustomerPortalSeeder
         }
 
         await db.SaveChangesAsync(ct);
+
+        if (!await db.ServiceContracts.AnyAsync(ct))
+        {
+            var residentialCustomer = await db.CustomerAccounts
+                .Include(c => c.Properties)
+                .FirstOrDefaultAsync(c => c.EmailAddress == "alex.johnson@example.com", ct);
+
+            var primaryProperty = residentialCustomer?.Properties.FirstOrDefault();
+            if (residentialCustomer is not null && primaryProperty is not null)
+            {
+                db.ServiceContracts.Add(new ServiceContract
+                {
+                    CustomerAccountId = residentialCustomer.Id,
+                    PropertyId = primaryProperty.Id,
+                    ServiceCategory = ServiceCategory.Mowing,
+                    SeasonalTerm = ContractTermType.SeasonalRecurring,
+                    TermDescription = "Summer 2026 Weekly Mowing",
+                    ApprovedPricing = 45.00m,
+                    ContractStatus = ServiceContractStatus.Active,
+                    StartDate = new DateOnly(2026, 5, 1),
+                    EndDate = new DateOnly(2026, 10, 15),
+                    Appointments =
+                    [
+                        new ServiceAppointment
+                        {
+                            PropertyId = primaryProperty.Id,
+                            ScheduledDate = new DateOnly(2026, 6, 9),
+                            WindowStart = new TimeOnly(9, 0),
+                            WindowEnd = new TimeOnly(10, 0),
+                            Status = AppointmentStatus.Completed,
+                            CompletedAt = new DateTimeOffset(2026, 6, 9, 14, 45, 0, TimeSpan.Zero),
+                            CrewNotes = "Mowed front and back lawn, edged walkways, latched backyard gate."
+                        }
+                    ]
+                });
+
+                await db.SaveChangesAsync(ct);
+            }
+        }
     }
 
     private static ApprovedServiceZipCode CreateZip(string zip, string city, string state) =>
