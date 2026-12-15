@@ -1,0 +1,128 @@
+@page "/customer/login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject CustomerAccountService AccountService
+@inject IWebHostEnvironment HostEnvironment
+@inject NavigationManager Navigation
+
+<PageTitle>Customer Sign In | The Grass is Greener</PageTitle>
+
+<h1>Customer Sign In</h1>
+<p class="lead">Sign in to view and manage your account, billing profile, properties, and crew instructions.</p>
+
+<div class="row">
+    <div class="col-md-6">
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+
+        <EditForm Model="Input" FormName="CustomerLoginForm" OnValidSubmit="SignInAsync" method="post">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label for="email" class="form-label">Customer Email Address</label>
+                <InputText id="email" type="email" class="form-control" @bind-Value="Input!.EmailAddress" autocomplete="email" />
+                <ValidationMessage For="() => Input!.EmailAddress" />
+            </div>
+
+            <button type="submit" class="btn btn-primary">Sign In</button>
+        </EditForm>
+    </div>
+
+    @if (HostEnvironment.IsDevelopment() && demoAccounts.Count > 0)
+    {
+        <div class="col-md-6 mt-4 mt-md-0">
+            <div class="card">
+                <div class="card-header">Development Quick Sign-In</div>
+                <div class="card-body">
+                    <p class="small text-muted">
+                        Choose a seeded customer account to test residential, commercial multi-property, and account-isolation rules:
+                    </p>
+                    @foreach (var demo in demoAccounts)
+                    {
+                        <form method="post" @formname="@($"DemoSignIn_{demo.Id}")" @onsubmit="@(() => SignInByEmailAsync(demo.EmailAddress))" class="mb-2">
+                            <AntiforgeryToken />
+                            <button type="submit" class="btn btn-outline-secondary w-100 text-start">
+                                <strong>@demo.FullName</strong>
+                                <span class="badge text-bg-light ms-1">@demo.CustomerType</span>
+                                <div class="small text-muted">@demo.EmailAddress</div>
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm(FormName = "CustomerLoginForm")]
+    private LoginInput? Input { get; set; }
+
+    private IReadOnlyList<CustomerAccount> demoAccounts = [];
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        if (HostEnvironment.IsDevelopment())
+        {
+            demoAccounts = await AccountService.GetDemoAccountsAsync();
+        }
+    }
+
+    private Task SignInAsync() => SignInByEmailAsync(Input?.EmailAddress ?? string.Empty);
+
+    private async Task SignInByEmailAsync(string email)
+    {
+        if (HttpContext is null)
+            return;
+
+        var account = await AccountService.GetCustomerByEmailForSignInAsync(email);
+        if (account is null)
+        {
+            errorMessage = "No customer account was found for that email address.";
+            return;
+        }
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, account.Id.ToString()),
+            new(ClaimTypes.Name, account.FullName),
+            new(ClaimTypes.Email, account.EmailAddress),
+            new(ClaimTypes.Role, "Customer"),
+            new("CustomerType", account.CustomerType.ToString())
+        };
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
+
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+
+        var target = IsSafeLocalReturnUrl(ReturnUrl) ? ReturnUrl! : "/account";
+        Navigation.NavigateTo(target, forceLoad: true);
+    }
+
+    private static bool IsSafeLocalReturnUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && url.StartsWith('/')
+        && !url.StartsWith("//", StringComparison.Ordinal)
+        && !url.StartsWith("/\\", StringComparison.Ordinal)
+        && Uri.IsWellFormedUriString(url, UriKind.Relative);
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Please enter your email address.")]
+        [EmailAddress(ErrorMessage = "Please enter a valid email address.")]
+        public string EmailAddress { get; set; } = string.Empty;
+    }
+}

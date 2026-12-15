@@ -1,0 +1,558 @@
+@page "/account"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject AuthenticationStateProvider AuthStateProvider
+@inject CustomerAccountService AccountService
+
+<PageTitle>My Account &amp; Properties | The Grass is Greener</PageTitle>
+
+<h1>My Account &amp; Properties</h1>
+
+@if (loading)
+{
+    <p><em>Loading your account details...</em></p>
+}
+else if (dashboard is null)
+{
+    <div class="alert alert-danger" role="alert">@(loadError ?? "Unable to load your customer account.")</div>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+        <span class="badge text-bg-primary">@dashboard.Account.CustomerType Account</span>
+        <span class="badge @AccountStatusBadgeClass(dashboard.Account.AccountStatus)">
+            Status: @dashboard.Account.AccountStatus
+        </span>
+        @if (dashboard.Account.CancellationFeeFlag)
+        {
+            <span class="badge text-bg-warning">Cancellation Fee Flagged</span>
+        }
+        @if (dashboard.Account.HasOverdueBalance)
+        {
+            <span class="badge text-bg-danger">Overdue Balance</span>
+        }
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="h5 mb-0">Contact &amp; Billing Information</h2>
+                </div>
+                <div class="card-body">
+                    @if (!string.IsNullOrEmpty(profileSuccess))
+                    {
+                        <div class="alert alert-success" role="status">@profileSuccess</div>
+                    }
+                    @if (!string.IsNullOrEmpty(profileError))
+                    {
+                        <div class="alert alert-danger" role="alert">@profileError</div>
+                    }
+
+                    <EditForm EditContext="profileEditContext" OnValidSubmit="SaveProfileAsync">
+                        <DataAnnotationsValidator />
+
+                        <div class="mb-3">
+                            <label for="fullName" class="form-label">Full name</label>
+                            <InputText id="fullName" class="form-control" @bind-Value="profileModel.FullName" autocomplete="name" />
+                            <ValidationMessage For="() => profileModel.FullName" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="phone" class="form-label">Phone number</label>
+                            <InputText id="phone" type="tel" class="form-control" @bind-Value="profileModel.PhoneNumber" autocomplete="tel" />
+                            <ValidationMessage For="() => profileModel.PhoneNumber" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email address</label>
+                            <InputText id="email" type="email" class="form-control" @bind-Value="profileModel.EmailAddress" autocomplete="email" />
+                            <ValidationMessage For="() => profileModel.EmailAddress" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="billingRef" class="form-label">Payment profile reference</label>
+                            <InputText id="billingRef" class="form-control" @bind-Value="profileModel.BillingProfileReference" />
+                            <div class="form-text">
+                                Tokenized payment profile ID (e.g., <code>pm_visa_4242</code>). Raw card numbers and CVVs are never stored.
+                            </div>
+                            <ValidationMessage For="() => profileModel.BillingProfileReference" />
+                        </div>
+
+                        <button type="submit" class="btn btn-primary" disabled="@savingProfile">
+                            @(savingProfile ? "Saving..." : "Save Contact & Billing Info")
+                        </button>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h2 class="h5 mb-0">
+                        @(IsCommercial ? "Managed Commercial Properties" : "My Properties")
+                    </h2>
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAddProperty">
+                        + Add Property
+                    </button>
+                </div>
+                <div class="card-body">
+                    @if (!string.IsNullOrEmpty(propertySuccess))
+                    {
+                        <div class="alert alert-success" role="status">@propertySuccess</div>
+                    }
+                    @if (!string.IsNullOrEmpty(propertyError))
+                    {
+                        <div class="alert alert-danger" role="alert">@propertyError</div>
+                    }
+
+                    @if (dashboard.Properties.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No properties are currently associated with your account.</p>
+                    }
+                    else
+                    {
+                        <div class="list-group mb-3">
+                            @foreach (var prop in dashboard.Properties)
+                            {
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-start gap-2">
+                                        <div>
+                                            <h3 class="h6 mb-1">
+                                                @prop.StreetAddress, @prop.ZipCode
+                                                <span class="badge text-bg-secondary ms-1">@prop.PropertyType</span>
+                                                @if (prop.ServiceAreaValidated)
+                                                {
+                                                    <span class="badge text-bg-success ms-1">Fargo-Moorhead Verified</span>
+                                                }
+                                            </h3>
+                                            <p class="mb-1 small">
+                                                <strong>Crew instructions:</strong>
+                                                @(string.IsNullOrWhiteSpace(prop.SpecialInstructions) ? "None provided" : prop.SpecialInstructions)
+                                            </p>
+                                            <p class="mb-0 small text-muted">
+                                                Contracts on property: @prop.ServiceContracts.Count
+                                            </p>
+                                        </div>
+                                        <div class="d-flex gap-2 flex-shrink-0">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="@(() => StartEditProperty(prop))">
+                                                Edit
+                                            </button>
+                                            @if (prop.ServiceContracts.Count == 0)
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="@(() => DeletePropertyAsync(prop.Id))">
+                                                    Remove
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (showPropertyForm)
+                    {
+                        <div class="border rounded p-3 bg-light">
+                            <h3 class="h6 mb-3">@(propertyModel.Id is null ? "Add Property" : "Edit Property & Crew Instructions")</h3>
+
+                            <EditForm EditContext="propertyEditContext" OnValidSubmit="SavePropertyAsync">
+                                <DataAnnotationsValidator />
+
+                                <div class="row">
+                                    <div class="col-md-8 mb-3">
+                                        <label for="propStreet" class="form-label">Street address</label>
+                                        <InputText id="propStreet" class="form-control" @bind-Value="propertyModel.StreetAddress" />
+                                        <ValidationMessage For="() => propertyModel.StreetAddress" />
+                                    </div>
+                                    <div class="col-md-4 mb-3">
+                                        <label for="propZip" class="form-label">ZIP code</label>
+                                        <InputText id="propZip" class="form-control" @bind-Value="propertyModel.ZipCode" />
+                                        <ValidationMessage For="() => propertyModel.ZipCode" />
+                                    </div>
+                                </div>
+
+                                @if (IsCommercial)
+                                {
+                                    <div class="mb-3">
+                                        <label for="propType" class="form-label">Property type</label>
+                                        <InputSelect id="propType" class="form-select" @bind-Value="propertyModel.PropertyType">
+                                            @foreach (var type in Enum.GetValues<PropertyType>())
+                                            {
+                                                <option value="@type">@type</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => propertyModel.PropertyType" />
+                                    </div>
+                                }
+
+                                <div class="mb-3">
+                                    <label for="propInstructions" class="form-label">Property-specific crew instructions</label>
+                                    <InputTextArea id="propInstructions" class="form-control" rows="3" @bind-Value="propertyModel.SpecialInstructions" />
+                                    <ValidationMessage For="() => propertyModel.SpecialInstructions" />
+                                </div>
+
+                                <div class="d-flex gap-2">
+                                    <button type="submit" class="btn btn-primary" disabled="@savingProperty">
+                                        @(savingProperty ? "Saving..." : "Save Property")
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelPropertyForm">
+                                        Cancel
+                                    </button>
+                                </div>
+                            </EditForm>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @if (IsCommercial)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="h5 mb-0">Commercial Pricing &amp; Scheduling Approval</h2>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-info">
+                            Commercial pricing and scheduling changes require Office Administration approval before confirmation.
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(commercialSuccess))
+                        {
+                            <div class="alert alert-success" role="status">@commercialSuccess</div>
+                        }
+                        @if (!string.IsNullOrEmpty(commercialError))
+                        {
+                            <div class="alert alert-danger" role="alert">@commercialError</div>
+                        }
+
+                        @if (dashboard.Properties.Count == 0)
+                        {
+                            <p class="text-muted mb-0">Add a commercial property above before requesting commercial pricing or scheduling changes.</p>
+                        }
+                        else
+                        {
+                            <EditForm EditContext="commercialEditContext" OnValidSubmit="SubmitCommercialApprovalAsync" class="mb-4">
+                                <DataAnnotationsValidator />
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="commProp" class="form-label">Commercial property</label>
+                                        <InputSelect id="commProp" class="form-select" @bind-Value="commercialModel.PropertyId">
+                                            @foreach (var prop in dashboard.Properties)
+                                            {
+                                                <option value="@prop.Id">@prop.StreetAddress (@prop.ZipCode)</option>
+                                            }
+                                        </InputSelect>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label for="commService" class="form-label">Service category</label>
+                                        <InputSelect id="commService" class="form-select" @bind-Value="commercialModel.ServiceCategory">
+                                            @foreach (var category in Enum.GetValues<ServiceCategory>())
+                                            {
+                                                <option value="@category">@category</option>
+                                            }
+                                        </InputSelect>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="commDetails" class="form-label">Requested pricing or scheduling change</label>
+                                    <InputTextArea id="commDetails" class="form-control" rows="3" @bind-Value="commercialModel.ChangeDetails" />
+                                    <ValidationMessage For="() => commercialModel.ChangeDetails" />
+                                </div>
+
+                                <button type="submit" class="btn btn-primary" disabled="@submittingCommercial">
+                                    @(submittingCommercial ? "Routing to Office Admin..." : "Submit for Office Approval")
+                                </button>
+                            </EditForm>
+
+                            @if (dashboard.CommercialApprovalRequests.Count > 0)
+                            {
+                                <h3 class="h6">Submitted Commercial Approval Requests</h3>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Reference</th>
+                                                <th>Property</th>
+                                                <th>Service</th>
+                                                <th>Status</th>
+                                                <th>Submitted</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var req in dashboard.CommercialApprovalRequests)
+                                            {
+                                                <tr>
+                                                    <td><code>@req.ReferenceNumber</code></td>
+                                                    <td>@req.PropertyStreetAddress</td>
+                                                    <td>@req.RequestedServiceCategory</td>
+                                                    <td><span class="badge text-bg-secondary">@req.ReviewStatus</span></td>
+                                                    <td>@req.SubmittedAt.ToLocalTime().ToString("g")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private int authenticatedCustomerId;
+    private bool loading = true;
+    private string? loadError;
+    private CustomerDashboardData? dashboard;
+
+    private CustomerProfileUpdate profileModel = new();
+    private EditContext profileEditContext = default!;
+    private ValidationMessageStore profileMessages = default!;
+    private bool savingProfile;
+    private string? profileSuccess;
+    private string? profileError;
+
+    private PropertyFormModel propertyModel = new();
+    private EditContext propertyEditContext = default!;
+    private ValidationMessageStore propertyMessages = default!;
+    private bool showPropertyForm;
+    private bool savingProperty;
+    private string? propertySuccess;
+    private string? propertyError;
+
+    private CommercialApprovalRequestInput commercialModel = new();
+    private EditContext commercialEditContext = default!;
+    private ValidationMessageStore commercialMessages = default!;
+    private bool submittingCommercial;
+    private string? commercialSuccess;
+    private string? commercialError;
+
+    private bool IsCommercial => dashboard?.Account.CustomerType == CustomerType.Commercial;
+
+    protected override async Task OnInitializedAsync()
+    {
+        InitializeFormContexts();
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(idClaim, out authenticatedCustomerId))
+        {
+            loadError = "Unable to verify your signed-in customer account.";
+            loading = false;
+            return;
+        }
+
+        await ReloadDashboardAsync();
+        loading = false;
+    }
+
+    private void InitializeFormContexts()
+    {
+        profileEditContext = new EditContext(profileModel);
+        profileMessages = new ValidationMessageStore(profileEditContext);
+        profileEditContext.OnValidationRequested += HandleProfileValidationRequested;
+        profileEditContext.OnFieldChanged += HandleProfileFieldChanged;
+
+        propertyEditContext = new EditContext(propertyModel);
+        propertyMessages = new ValidationMessageStore(propertyEditContext);
+        propertyEditContext.OnValidationRequested += HandlePropertyValidationRequested;
+        propertyEditContext.OnFieldChanged += HandlePropertyFieldChanged;
+
+        commercialEditContext = new EditContext(commercialModel);
+        commercialMessages = new ValidationMessageStore(commercialEditContext);
+        commercialEditContext.OnValidationRequested += HandleCommercialValidationRequested;
+        commercialEditContext.OnFieldChanged += HandleCommercialFieldChanged;
+    }
+
+    private async Task ReloadDashboardAsync()
+    {
+        var result = await AccountService.GetDashboardAsync(authenticatedCustomerId);
+        if (!result.Success || result.Data is null)
+        {
+            loadError = result.Message;
+            dashboard = null;
+            return;
+        }
+
+        dashboard = result.Data;
+        profileModel.FullName = dashboard.Account.FullName;
+        profileModel.PhoneNumber = dashboard.Account.PhoneNumber;
+        profileModel.EmailAddress = dashboard.Account.EmailAddress;
+        profileModel.BillingProfileReference = dashboard.Account.BillingProfileReference ?? string.Empty;
+
+        if (dashboard.Properties.Count > 0 && dashboard.Properties.All(p => p.Id != commercialModel.PropertyId))
+        {
+            commercialModel.PropertyId = dashboard.Properties[0].Id;
+        }
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        savingProfile = true;
+        profileSuccess = null;
+        profileError = null;
+        try
+        {
+            var result = await AccountService.UpdateProfileAsync(authenticatedCustomerId, profileModel);
+            if (result.Success)
+            {
+                profileSuccess = result.Message;
+                await ReloadDashboardAsync();
+                return;
+            }
+
+            ApplyServerErrors(profileEditContext, profileMessages, result.FieldErrors);
+            profileError = result.Message;
+        }
+        finally
+        {
+            savingProfile = false;
+        }
+    }
+
+    private void StartAddProperty()
+    {
+        propertySuccess = null;
+        propertyError = null;
+        propertyModel.Id = null;
+        propertyModel.StreetAddress = string.Empty;
+        propertyModel.ZipCode = string.Empty;
+        propertyModel.PropertyType = IsCommercial ? PropertyType.Commercial : PropertyType.Residential;
+        propertyModel.SpecialInstructions = null;
+        propertyMessages.Clear();
+        propertyEditContext.NotifyValidationStateChanged();
+        showPropertyForm = true;
+    }
+
+    private void StartEditProperty(Property prop)
+    {
+        propertySuccess = null;
+        propertyError = null;
+        propertyModel.Id = prop.Id;
+        propertyModel.StreetAddress = prop.StreetAddress;
+        propertyModel.ZipCode = prop.ZipCode;
+        propertyModel.PropertyType = prop.PropertyType;
+        propertyModel.SpecialInstructions = prop.SpecialInstructions;
+        propertyMessages.Clear();
+        propertyEditContext.NotifyValidationStateChanged();
+        showPropertyForm = true;
+    }
+
+    private void CancelPropertyForm()
+    {
+        showPropertyForm = false;
+        propertyMessages.Clear();
+    }
+
+    private async Task SavePropertyAsync()
+    {
+        savingProperty = true;
+        propertySuccess = null;
+        propertyError = null;
+        try
+        {
+            var result = await AccountService.SavePropertyAsync(authenticatedCustomerId, propertyModel);
+            if (result.Success)
+            {
+                propertySuccess = result.Message;
+                showPropertyForm = false;
+                await ReloadDashboardAsync();
+                return;
+            }
+
+            ApplyServerErrors(propertyEditContext, propertyMessages, result.FieldErrors);
+            propertyError = result.Message;
+        }
+        finally
+        {
+            savingProperty = false;
+        }
+    }
+
+    private async Task DeletePropertyAsync(int propertyId)
+    {
+        propertySuccess = null;
+        propertyError = null;
+        var result = await AccountService.DeletePropertyAsync(authenticatedCustomerId, propertyId);
+        if (result.Success)
+        {
+            propertySuccess = result.Message;
+            await ReloadDashboardAsync();
+        }
+        else
+        {
+            propertyError = result.Message;
+        }
+    }
+
+    private async Task SubmitCommercialApprovalAsync()
+    {
+        submittingCommercial = true;
+        commercialSuccess = null;
+        commercialError = null;
+        try
+        {
+            var result = await AccountService.RequestCommercialApprovalAsync(authenticatedCustomerId, commercialModel);
+            if (result.Success)
+            {
+                commercialSuccess = result.Message;
+                commercialModel.ChangeDetails = string.Empty;
+                await ReloadDashboardAsync();
+                return;
+            }
+
+            ApplyServerErrors(commercialEditContext, commercialMessages, result.FieldErrors);
+            commercialError = result.Message;
+        }
+        finally
+        {
+            submittingCommercial = false;
+        }
+    }
+
+    private static void ApplyServerErrors(
+        EditContext context,
+        ValidationMessageStore store,
+        IReadOnlyDictionary<string, string> errors)
+    {
+        store.Clear();
+        foreach (var (field, message) in errors)
+        {
+            store.Add(context.Field(field), message);
+        }
+        context.NotifyValidationStateChanged();
+    }
+
+    private static string AccountStatusBadgeClass(CustomerAccountStatus status) => status switch
+    {
+        CustomerAccountStatus.Active => "text-bg-success",
+        CustomerAccountStatus.ServiceHold => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
+
+    private void HandleProfileValidationRequested(object? sender, ValidationRequestedEventArgs e) => profileMessages.Clear();
+    private void HandleProfileFieldChanged(object? sender, FieldChangedEventArgs e) => profileMessages.Clear(e.FieldIdentifier);
+
+    private void HandlePropertyValidationRequested(object? sender, ValidationRequestedEventArgs e) => propertyMessages.Clear();
+    private void HandlePropertyFieldChanged(object? sender, FieldChangedEventArgs e) => propertyMessages.Clear(e.FieldIdentifier);
+
+    private void HandleCommercialValidationRequested(object? sender, ValidationRequestedEventArgs e) => commercialMessages.Clear();
+    private void HandleCommercialFieldChanged(object? sender, FieldChangedEventArgs e) => commercialMessages.Clear(e.FieldIdentifier);
+
+    public void Dispose()
+    {
+        profileEditContext.OnValidationRequested -= HandleProfileValidationRequested;
+        profileEditContext.OnFieldChanged -= HandleProfileFieldChanged;
+        propertyEditContext.OnValidationRequested -= HandlePropertyValidationRequested;
+        propertyEditContext.OnFieldChanged -= HandlePropertyFieldChanged;
+        commercialEditContext.OnValidationRequested -= HandleCommercialValidationRequested;
+        commercialEditContext.OnFieldChanged -= HandleCommercialFieldChanged;
+    }
+}
