@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using TheGrassIsGreener.Components;
 using TheGrassIsGreener.Data;
@@ -14,7 +16,18 @@ builder.Services.AddDbContextFactory<GrassIsGreenerDbContext>(options =>
     options.UseSqlServer(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<QuoteRequestService>();
+builder.Services.AddScoped<CustomerAccountService>();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.LoginPath = "/customer/login";
+        options.AccessDeniedPath = "/customer/login";
+        options.SlidingExpiration = true;
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -22,7 +35,7 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
-// In development, apply pending migrations and seed reference data (catalog, zip codes, config) on startup.
+// In development, apply pending migrations and seed reference/demo data on startup.
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
@@ -30,6 +43,7 @@ if (app.Environment.IsDevelopment())
     await using var db = await dbFactory.CreateDbContextAsync();
     await db.Database.MigrateAsync();
     await DbSeeder.SeedAsync(db);
+    await CustomerPortalSeeder.SeedAsync(db);
 }
 
 // Configure the HTTP request pipeline.
@@ -42,7 +56,15 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
+
+app.MapPost("/customer/logout", async (HttpContext httpContext) =>
+{
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/customer/login");
+});
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

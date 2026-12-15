@@ -1,0 +1,13 @@
+@inject NavigationManager Navigation
+
+<div class="alert alert-warning" role="alert">
+    Please <a href="/customer/login" class="alert-link">sign in to your customer account</a> to access this page.
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var returnUrl = Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.NavigateTo($"/customer/login?returnUrl={returnUrl}", replace: true);
+    }
+}
