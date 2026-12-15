@@ -38,13 +38,25 @@
             </NavLink>
         </div>
 
-        <AuthorizeView>
+        <AuthorizeView Roles="OfficeAdministrator">
             <Authorized>
                 <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="account">
-                        <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> My Account &amp; Properties
+                    <NavLink class="nav-link" href="office/quotes">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Quote Queue
                     </NavLink>
                 </div>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView>
+            <Authorized>
+                <AuthorizeView Roles="Customer" Context="customerContext">
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="account">
+                            <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> My Account &amp; Properties
+                        </NavLink>
+                    </div>
+                </AuthorizeView>
 
                 <div class="nav-item px-3">
                     <form method="post" action="/customer/logout">
@@ -63,6 +75,12 @@
                 <div class="nav-item px-3">
                     <NavLink class="nav-link" href="customer/login">
                         <span class="bi bi-box-arrow-in-right-nav-menu" aria-hidden="true"></span> Customer Sign In
+                    </NavLink>
+                </div>
+
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="staff/login">
+                        <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> Staff Sign In
                     </NavLink>
                 </div>
             </NotAuthorized>

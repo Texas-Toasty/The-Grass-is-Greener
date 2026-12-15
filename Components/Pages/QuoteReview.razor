@@ -1,0 +1,413 @@
+@page "/office/quotes/{Id:int}"
+@attribute [Authorize(Roles = nameof(EmployeeRole.OfficeAdministrator))]
+@rendermode InteractiveServer
+@inject QuoteReviewService ReviewService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject TimeProvider Clock
+
+<PageTitle>Review Quote | The Grass is Greener</PageTitle>
+
+<p><a href="/office/quotes">&larr; Back to quote queue</a></p>
+
+@if (loading)
+{
+    <h1>Review Quote Request</h1>
+    <p><em>Loading...</em></p>
+}
+else if (loadError is not null)
+{
+    <h1>Review Quote Request</h1>
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (detail is not null)
+{
+    var quote = detail.Request;
+    var hasContract = quote.ConvertedServiceContract is not null;
+    var isOpen = quote.ReviewStatus is QuoteReviewStatus.PendingOfficeReview or QuoteReviewStatus.CustomerContacted;
+    var sla = QuoteDisplay.SlaBadge(quote.SlaStatus, quote.BusinessDaySlaDeadline, Clock.GetUtcNow());
+    var isCommercial = quote.PropertyType == PropertyType.Commercial;
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <h1 class="mb-0 me-2">Quote @quote.ReferenceNumber</h1>
+        <span class="badge fs-6 @QuoteDisplay.StatusCss(quote.ReviewStatus, hasContract)">@QuoteDisplay.StatusLabel(quote.ReviewStatus, hasContract)</span>
+        <span class="badge fs-6 @sla.Css">@sla.Text</span>
+    </div>
+
+    if (success is not null)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+    if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <div class="row">
+        <div class="col-lg-7 mb-4">
+            <div class="card h-100">
+                <div class="card-header">Request details</div>
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Requester</dt>
+                        <dd class="col-sm-8">@quote.RequesterName</dd>
+
+                        <dt class="col-sm-4">Phone</dt>
+                        <dd class="col-sm-8"><a href="tel:@quote.PhoneNumber">@quote.PhoneNumber</a></dd>
+
+                        <dt class="col-sm-4">Email</dt>
+                        <dd class="col-sm-8"><a href="mailto:@quote.EmailAddress">@quote.EmailAddress</a></dd>
+
+                        <dt class="col-sm-4">Property</dt>
+                        <dd class="col-sm-8">
+                            @quote.PropertyStreetAddress, @quote.PropertyZipCode
+                            <div>
+                                <span class="badge text-bg-light border">@quote.PropertyType</span>
+                                @if (quote.ServiceAreaValidated)
+                                {
+                                    <span class="badge text-bg-success">Fargo-Moorhead area verified</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-danger">Service area not verified</span>
+                                }
+                            </div>
+                        </dd>
+
+                        <dt class="col-sm-4">Service requested</dt>
+                        <dd class="col-sm-8">
+                            @QuoteDisplay.ServiceLabel(quote.RequestedServiceCategory)
+                            <div class="small text-muted">
+                                @(quote.ContractType == ContractTermType.SeasonalRecurring ? "Recurring seasonal contract" : "Landscaping project scope")
+                            </div>
+                        </dd>
+
+                        <dt class="col-sm-4">Property notes</dt>
+                        <dd class="col-sm-8">@(string.IsNullOrWhiteSpace(quote.PropertyNotes) ? "None provided" : quote.PropertyNotes)</dd>
+
+                        <dt class="col-sm-4">Submitted</dt>
+                        <dd class="col-sm-8">@BusinessTime.FormatDateTime(quote.SubmittedAt) CT</dd>
+
+                        @if (quote.BusinessDaySlaDeadline is { } deadline)
+                        {
+                            <dt class="col-sm-4">Same-day deadline</dt>
+                            <dd class="col-sm-8">@BusinessTime.FormatDateTime(deadline) CT</dd>
+                        }
+
+                        <dt class="col-sm-4">Customer record</dt>
+                        <dd class="col-sm-8">
+                            @if (detail.ExistingCustomer is { } existing)
+                            {
+                                <span>Existing customer: @existing.FullName</span>
+                                <div class="small text-muted">An approved quote will be added to this account (matched by email).</div>
+                            }
+                            else
+                            {
+                                <span>New customer</span>
+                                <div class="small text-muted">An account and property will be created when the contract is activated.</div>
+                            }
+                        </dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5 mb-4">
+            <div class="card h-100">
+                <div class="card-header">Pricing details</div>
+                <div class="card-body">
+                    @if (detail.StandardOffering is { } offering)
+                    {
+                        <p class="mb-1">
+                            Standard @offering.Name rate:
+                            <strong>@offering.StandardBasePrice.ToString("C")</strong>
+                            <span class="text-muted">@offering.PricingUnit</span>
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="mb-1 text-muted">No standard rate is on file for this service.</p>
+                    }
+
+                    @if (isCommercial)
+                    {
+                        <div class="alert alert-info mt-3 mb-2">
+                            <strong>Commercial property.</strong> Pricing and scheduling are custom and need your approval.
+                            The standard rate is shown for reference only.
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="small text-muted mt-3 mb-2">
+                            Residential: the standard rate normally applies. Adjust the quoted price if the property needs it.
+                        </p>
+                    }
+
+                    @if (quote.QuotedPrice is { } quoted)
+                    {
+                        <hr />
+                        <p class="mb-1">Quoted price: <strong>@quoted.ToString("C")</strong></p>
+                        @if (quote.CommercialApprovedAt is { } approvedAt)
+                        {
+                            <p class="small text-muted mb-1">Commercial pricing and scheduling approved @BusinessTime.FormatDateTime(approvedAt) CT.</p>
+                        }
+                    }
+                    @if (quote.ReviewedByEmployee is { } reviewer && quote.ReviewedAt is { } reviewedAt)
+                    {
+                        <p class="small text-muted mb-0">Last updated by @reviewer.FullName, @BusinessTime.FormatDateTime(reviewedAt) CT.</p>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">Customer contact (same-day follow-up)</div>
+        <div class="card-body">
+            @if (quote.ContactLogs.Count == 0)
+            {
+                <p class="text-muted">No contact has been recorded yet.</p>
+            }
+            else
+            {
+                <ul class="list-group mb-3">
+                    @foreach (var log in quote.ContactLogs.OrderBy(l => l.ContactedAt))
+                    {
+                        <li class="list-group-item">
+                            <div class="d-flex justify-content-between">
+                                <strong>@QuoteDisplay.ContactMethodLabel(log.Method)</strong>
+                                <span class="small text-muted">@BusinessTime.FormatDateTime(log.ContactedAt) CT by @log.ContactedByEmployee.FullName</span>
+                            </div>
+                            <div>@log.Notes</div>
+                        </li>
+                    }
+                </ul>
+            }
+
+            @if (isOpen)
+            {
+                <EditForm Model="contactInput" OnValidSubmit="RecordContactAsync">
+                    <DataAnnotationsValidator />
+                    <div class="row">
+                        <div class="col-md-4 mb-2">
+                            <label for="contactMethod" class="form-label">Method</label>
+                            <InputSelect id="contactMethod" class="form-select" @bind-Value="contactInput.Method">
+                                @foreach (var method in Enum.GetValues<QuoteContactMethod>())
+                                {
+                                    <option value="@method">@QuoteDisplay.ContactMethodLabel(method)</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-8 mb-2">
+                            <label for="contactNotes" class="form-label">Notes</label>
+                            <InputTextArea id="contactNotes" class="form-control" rows="2" @bind-Value="contactInput.Notes" />
+                            <ValidationMessage For="() => contactInput.Notes" />
+                            <div class="text-danger small">@Err(nameof(QuoteContactInput.Notes))</div>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" disabled="@busy">Record customer contact</button>
+                </EditForm>
+            }
+        </div>
+    </div>
+
+    if (quote.ReviewStatus == QuoteReviewStatus.PendingOfficeReview)
+    {
+        <div class="alert alert-secondary">
+            Record that you contacted the customer above before approving or declining this request.
+        </div>
+    }
+    else if (quote.ReviewStatus == QuoteReviewStatus.CustomerContacted)
+    {
+        <div class="row">
+            <div class="col-lg-7 mb-4">
+                <div class="card h-100">
+                    <div class="card-header">Approve quote</div>
+                    <div class="card-body">
+                        <EditForm Model="approveInput" OnValidSubmit="ApproveAsync">
+                            <DataAnnotationsValidator />
+                            <div class="mb-3">
+                                <label for="quotedPrice" class="form-label">Quoted price ($)</label>
+                                <InputNumber id="quotedPrice" class="form-control" @bind-Value="approveInput.QuotedPrice" />
+                                <ValidationMessage For="() => approveInput.QuotedPrice" />
+                                <div class="text-danger small">@Err(nameof(QuoteApprovalInput.QuotedPrice))</div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="approveNotes" class="form-label">Notes <span class="text-muted">(optional)</span></label>
+                                <InputTextArea id="approveNotes" class="form-control" rows="2" @bind-Value="approveInput.Notes" />
+                                <ValidationMessage For="() => approveInput.Notes" />
+                                <div class="text-danger small">@Err(nameof(QuoteApprovalInput.Notes))</div>
+                            </div>
+                            @if (isCommercial)
+                            {
+                                <div class="form-check mb-3">
+                                    <InputCheckbox id="commercialApproval" class="form-check-input" @bind-Value="approveInput.ConfirmCommercialApproval" />
+                                    <label for="commercialApproval" class="form-check-label">
+                                        I approve the commercial pricing and scheduling for this request.
+                                    </label>
+                                    <div class="text-danger small">@Err(nameof(QuoteApprovalInput.ConfirmCommercialApproval))</div>
+                                </div>
+                            }
+                            <button type="submit" class="btn btn-success" disabled="@busy">Approve quote</button>
+                        </EditForm>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5 mb-4">
+                <div class="card h-100">
+                    <div class="card-header">Decline request</div>
+                    <div class="card-body">
+                        <EditForm Model="declineInput" OnValidSubmit="DeclineAsync">
+                            <DataAnnotationsValidator />
+                            <div class="mb-3">
+                                <label for="declineReason" class="form-label">Reason</label>
+                                <InputTextArea id="declineReason" class="form-control" rows="3" @bind-Value="declineInput.Reason" />
+                                <ValidationMessage For="() => declineInput.Reason" />
+                                <div class="text-danger small">@Err(nameof(QuoteDeclineInput.Reason))</div>
+                            </div>
+                            <button type="submit" class="btn btn-outline-danger" disabled="@busy">Decline request</button>
+                        </EditForm>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (quote.ReviewStatus == QuoteReviewStatus.Approved && !hasContract)
+    {
+        <div class="card mb-4 border-success">
+            <div class="card-header text-bg-success">Approved - awaiting customer acceptance</div>
+            <div class="card-body">
+                <p>
+                    Quoted price: <strong>@(quote.QuotedPrice?.ToString("C"))</strong>.
+                    Once the customer accepts, activate the service contract. This creates the customer account and
+                    property if needed. Recurring appointments are scheduled afterwards on the Master Schedule
+                    (Monday-Thursday only).
+                </p>
+                <div class="form-check mb-3">
+                    <input type="checkbox" class="form-check-input" id="customerAccepted" @bind="customerAccepted" />
+                    <label for="customerAccepted" class="form-check-label">The customer has accepted this quote and contract terms.</label>
+                </div>
+                <button type="button" class="btn btn-success" disabled="@(!customerAccepted || busy)" @onclick="ActivateAsync">
+                    Activate service contract
+                </button>
+            </div>
+        </div>
+    }
+    else if (hasContract)
+    {
+        <div class="alert alert-success">
+            Service contract <strong>#@(quote.ConvertedServiceContract?.Id)</strong> is
+            @(quote.ConvertedServiceContract?.ContractStatus.ToString().ToLowerInvariant()).
+            @if (quote.CustomerAcceptedAt is { } acceptedAt)
+            {
+                <span>Customer accepted @BusinessTime.FormatDateTime(acceptedAt) CT.</span>
+            }
+            Next step: schedule the recurring appointments on the Master Schedule.
+        </div>
+    }
+    else if (quote.ReviewStatus == QuoteReviewStatus.Declined)
+    {
+        <div class="alert alert-secondary">
+            <strong>Declined.</strong> @quote.ReviewNotes
+        </div>
+    }
+
+    if (quote.ReviewStatus == QuoteReviewStatus.Approved && !string.IsNullOrWhiteSpace(quote.ReviewNotes))
+    {
+        <p class="small text-muted">Approval notes: @quote.ReviewNotes</p>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private QuoteReviewDetail? detail;
+    private bool loading = true;
+    private bool busy;
+    private bool customerAccepted;
+    private string? loadError;
+    private string? success;
+    private string? error;
+    private int employeeId;
+    private Dictionary<string, string> fieldErrors = new();
+
+    private QuoteContactInput contactInput = new();
+    private QuoteApprovalInput approveInput = new();
+    private QuoteDeclineInput declineInput = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await ReviewService.GetDetailAsync(employeeId, Id);
+        if (!result.Success)
+        {
+            loadError = result.Message;
+            detail = null;
+            return;
+        }
+
+        loadError = null;
+        detail = result.Data;
+
+        // Residential quotes default to the standard rate; commercial pricing is entered deliberately.
+        if (detail is { StandardOffering: { } offering } d
+            && d.Request.PropertyType == PropertyType.Residential
+            && approveInput.QuotedPrice is null)
+        {
+            approveInput.QuotedPrice = offering.StandardBasePrice;
+        }
+    }
+
+    private string? Err(string key) => fieldErrors.TryGetValue(key, out var message) ? message : null;
+
+    private Task RecordContactAsync() =>
+        RunAsync(() => ReviewService.RecordContactAsync(employeeId, Id, contactInput), () => contactInput = new());
+
+    private Task ApproveAsync() =>
+        RunAsync(() => ReviewService.ApproveAsync(employeeId, Id, approveInput));
+
+    private Task DeclineAsync() =>
+        RunAsync(() => ReviewService.DeclineAsync(employeeId, Id, declineInput));
+
+    private Task ActivateAsync() =>
+        RunAsync(() => ReviewService.ActivateContractAsync(employeeId, Id), () => customerAccepted = false);
+
+    private async Task RunAsync(Func<Task<QuoteReviewResult>> action, Action? onSuccess = null)
+    {
+        busy = true;
+        success = null;
+        error = null;
+        fieldErrors = new();
+        try
+        {
+            var result = await action();
+            if (result.Success)
+            {
+                success = result.Message;
+                onSuccess?.Invoke();
+                await LoadAsync();
+            }
+            else
+            {
+                error = result.Message;
+                fieldErrors = result.FieldErrors.ToDictionary(kv => kv.Key, kv => kv.Value);
+            }
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while saving your changes. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

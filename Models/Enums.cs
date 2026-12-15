@@ -205,3 +205,14 @@ public enum ContactInquiryStatus
     InProgress = 1,
     Resolved = 2
 }
+
+/// <summary>
+/// How an Office Administrator contacted a quote requester (FR-03.4, UC-03, BR-06).
+/// </summary>
+public enum QuoteContactMethod
+{
+    Phone = 0,
+    Email = 1,
+    TextMessage = 2,
+    Other = 3
+}
