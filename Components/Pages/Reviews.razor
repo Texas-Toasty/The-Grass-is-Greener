@@ -1,0 +1,214 @@
+@page "/reviews"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject AnonymousReviewService ReviewService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Client Reviews | The Grass is Greener</PageTitle>
+
+<h1>Client Reviews</h1>
+<p class="lead">Verified, anonymous feedback from our Fargo-Moorhead customers.</p>
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">
+                <h2 class="h5 mb-0">Leave a Review</h2>
+            </div>
+            <div class="card-body">
+                @if (loading)
+                {
+                    <p class="mb-0"><em>Checking review eligibility...</em></p>
+                }
+                else if (!eligibility.IsEligible)
+                {
+                    <div class="alert alert-info mb-0" role="status">
+                        @eligibility.Reason
+                    </div>
+                }
+                else
+                {
+                    @if (!string.IsNullOrEmpty(confirmationMessage))
+                    {
+                        <div class="alert alert-success" role="status">@confirmationMessage</div>
+                    }
+                    @if (!string.IsNullOrEmpty(submitError))
+                    {
+                        <div class="alert alert-danger" role="alert">@submitError</div>
+                    }
+
+                    <p class="small text-muted">
+                        Your eligibility has been verified. Your name, email, and property address are stripped and never stored or displayed with your review.
+                    </p>
+
+                    <EditForm EditContext="editContext" OnValidSubmit="SubmitAsync">
+                        <DataAnnotationsValidator />
+
+                        <div class="mb-3">
+                            <label for="rating" class="form-label">Service rating</label>
+                            <InputSelect id="rating" class="form-select" @bind-Value="model.ServiceRating">
+                                <option value="5">5 - Excellent</option>
+                                <option value="4">4 - Good</option>
+                                <option value="3">3 - Average</option>
+                                <option value="2">2 - Fair</option>
+                                <option value="1">1 - Poor</option>
+                            </InputSelect>
+                            <ValidationMessage For="() => model.ServiceRating" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="serviceCategory" class="form-label">Service category <span class="text-muted">(optional)</span></label>
+                            <InputSelect id="serviceCategory" class="form-select" @bind-Value="model.ServiceCategory">
+                                <option value="">All / General</option>
+                                @foreach (var category in Enum.GetValues<ServiceCategory>())
+                                {
+                                    <option value="@category">@ServiceLabel(category)</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="() => model.ServiceCategory" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="feedback" class="form-label">Review comments</label>
+                            <InputTextArea id="feedback" class="form-control" rows="4" @bind-Value="model.FeedbackText" />
+                            <div class="form-text">Up to 2000 characters. Do not include personal contact info.</div>
+                            <ValidationMessage For="() => model.FeedbackText" />
+                        </div>
+
+                        <button type="submit" class="btn btn-primary" disabled="@submitting">
+                            @(submitting ? "Publishing..." : "Submit Anonymous Review")
+                        </button>
+                    </EditForm>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <h2 class="h5 mb-3">Published Anonymous Reviews</h2>
+
+        @if (loading)
+        {
+            <p><em>Loading reviews...</em></p>
+        }
+        else if (reviews.Count == 0)
+        {
+            <div class="alert alert-light border">No reviews have been published yet.</div>
+        }
+        else
+        {
+            <div class="d-flex flex-column gap-3">
+                @foreach (var review in reviews)
+                {
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <strong class="me-2">@($"{review.ServiceRating}/5 ★")</strong>
+                                    @if (review.ServiceCategory is { } cat)
+                                    {
+                                        <span class="badge text-bg-secondary">@ServiceLabel(cat)</span>
+                                    }
+                                </div>
+                                <small class="text-muted">
+                                    Verified Client &middot; @review.SubmissionDate.ToLocalTime().ToString("MMM d, yyyy")
+                                </small>
+                            </div>
+                            <p class="card-text mb-0">@review.FeedbackText</p>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private int? authenticatedCustomerId;
+    private bool loading = true;
+    private bool submitting;
+    private ReviewEligibilityResult eligibility = new(false, null);
+    private IReadOnlyList<PublishedReviewDto> reviews = [];
+    private string? confirmationMessage;
+    private string? submitError;
+
+    private ReviewSubmission model = new();
+    private EditContext editContext = default!;
+    private ValidationMessageStore serverMessages = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        InitializeForm();
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (int.TryParse(idClaim, out var parsedId))
+        {
+            authenticatedCustomerId = parsedId;
+        }
+
+        eligibility = await ReviewService.CheckEligibilityAsync(authenticatedCustomerId);
+        reviews = await ReviewService.GetPublishedReviewsAsync();
+        loading = false;
+    }
+
+    private void InitializeForm()
+    {
+        editContext = new EditContext(model);
+        serverMessages = new ValidationMessageStore(editContext);
+        editContext.OnValidationRequested += HandleValidationRequested;
+        editContext.OnFieldChanged += HandleFieldChanged;
+    }
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        confirmationMessage = null;
+        submitError = null;
+        try
+        {
+            var outcome = await ReviewService.SubmitReviewAsync(authenticatedCustomerId, model);
+            if (outcome.Success)
+            {
+                confirmationMessage = outcome.ConfirmationMessage;
+                Dispose();
+                model = new ReviewSubmission();
+                InitializeForm();
+                reviews = await ReviewService.GetPublishedReviewsAsync();
+                return;
+            }
+
+            if (outcome.IsIneligible)
+            {
+                eligibility = new ReviewEligibilityResult(false, outcome.ErrorMessage);
+                return;
+            }
+
+            foreach (var (field, message) in outcome.FieldErrors)
+            {
+                serverMessages.Add(editContext.Field(field), message);
+            }
+            editContext.NotifyValidationStateChanged();
+            submitError = outcome.ErrorMessage;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string ServiceLabel(ServiceCategory category) => category switch
+    {
+        ServiceCategory.SnowRemoval => "Snow Removal",
+        _ => category.ToString()
+    };
+
+    private void HandleValidationRequested(object? sender, ValidationRequestedEventArgs e) => serverMessages.Clear();
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs e) => serverMessages.Clear(e.FieldIdentifier);
+
+    public void Dispose()
+    {
+        editContext.OnValidationRequested -= HandleValidationRequested;
+        editContext.OnFieldChanged -= HandleFieldChanged;
+    }
+}
