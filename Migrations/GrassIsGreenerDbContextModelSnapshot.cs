@@ -487,6 +487,59 @@ namespace TheGrassIsGreener.Migrations
                     b.ToTable("InvoiceLineItems");
                 });
 
+            modelBuilder.Entity("TheGrassIsGreener.Models.NotificationLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RecipientEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<int>("RecipientKind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RecipientName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("WeatherAlertId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WeatherAlertId");
+
+                    b.HasIndex("RecipientEmail", "CreatedAt");
+
+                    b.ToTable("NotificationLogs");
+                });
+
             modelBuilder.Entity("TheGrassIsGreener.Models.PaymentRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -1038,6 +1091,16 @@ namespace TheGrassIsGreener.Migrations
                     b.Navigation("ServiceAppointment");
 
                     b.Navigation("ServiceContract");
+                });
+
+            modelBuilder.Entity("TheGrassIsGreener.Models.NotificationLog", b =>
+                {
+                    b.HasOne("TheGrassIsGreener.Models.WeatherAlert", "WeatherAlert")
+                        .WithMany()
+                        .HasForeignKey("WeatherAlertId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("WeatherAlert");
                 });
 
             modelBuilder.Entity("TheGrassIsGreener.Models.PaymentRecord", b =>
