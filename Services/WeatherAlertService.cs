@@ -89,6 +89,15 @@ public class WeatherAlertService(
         if (await RequireOfficeAdminAsync(db, employeeId, "WeatherAlert.PreviewRecipients", ct) is null)
             return StaffOperationResult<AffectedRecipients>.FromFailure(StaffOperationResult.Forbidden());
 
+        if (date < TodayCentral())
+        {
+            return StaffOperationResult<AffectedRecipients>.FromFailure(
+                StaffOperationResult.Invalid(new Dictionary<string, string>
+                {
+                    [nameof(WeatherAlertInput.AffectedDate)] = "The affected date cannot be in the past."
+                }));
+        }
+
         return StaffOperationResult<AffectedRecipients>.WithData(
             await ComputeAffectedAsync(db, date, zone, scope, ct));
     }
@@ -102,7 +111,8 @@ public class WeatherAlertService(
             .AsNoTracking()
             .Where(a => a.ScheduledDate == date
                         && a.Status != AppointmentStatus.Cancelled
-                        && a.Status != AppointmentStatus.Completed);
+                        && a.Status != AppointmentStatus.Completed
+                        && a.Status != AppointmentStatus.SuspendedServiceHold);
         if (zoneFilter is not null)
             query = query.Where(a => a.AssignedCrew != null && a.AssignedCrew.LocationZone == zoneFilter);
 

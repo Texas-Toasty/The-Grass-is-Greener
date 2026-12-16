@@ -12,7 +12,8 @@ namespace TheGrassIsGreener.Services;
 /// </summary>
 public class QuoteRequestService(
     IDbContextFactory<GrassIsGreenerDbContext> dbFactory,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    INotificationService notifications)
 {
     private static readonly TimeZoneInfo CentralTime = ResolveCentralTime();
 
@@ -25,22 +26,35 @@ public class QuoteRequestService(
         var errors = new Dictionary<string, string>();
 
         // BR-01: required contact fields, re-checked server-side.
-        if (string.IsNullOrWhiteSpace(form.FullName))
+        var fullName = form.FullName?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(fullName))
             errors[nameof(QuoteSubmission.FullName)] = "Please enter your full name.";
+        else if (fullName.Length > 150)
+            errors[nameof(QuoteSubmission.FullName)] = "Full name must be 150 characters or fewer.";
 
-        if (!IsValidPhone(form.PhoneNumber))
+        var phone = form.PhoneNumber?.Trim() ?? string.Empty;
+        if (!IsValidPhone(phone) || phone.Length > 25)
             errors[nameof(QuoteSubmission.PhoneNumber)] = "Please enter a valid 10-digit phone number.";
 
-        if (!IsValidEmail(form.EmailAddress))
+        var email = form.EmailAddress?.Trim() ?? string.Empty;
+        if (!IsValidEmail(email) || email.Length > 254)
             errors[nameof(QuoteSubmission.EmailAddress)] = "Please enter a valid email address.";
 
-        if (string.IsNullOrWhiteSpace(form.StreetAddress))
+        var streetAddress = form.StreetAddress?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(streetAddress))
             errors[nameof(QuoteSubmission.StreetAddress)] = "Please enter the property street address.";
+        else if (streetAddress.Length > 200)
+            errors[nameof(QuoteSubmission.StreetAddress)] = "Street address must be 200 characters or fewer.";
 
         var zip = form.ZipCode?.Trim() ?? string.Empty;
-        var zipIsWellFormed = zip.Length >= 5 && zip[..5].All(char.IsDigit);
+        var zipIsWellFormed = zip.Length is >= 5 and <= 10
+                              && zip[..5].All(char.IsDigit)
+                              && (zip.Length == 5 || (zip.Length == 10 && zip[5] == '-' && zip[6..].All(char.IsDigit)));
         if (!zipIsWellFormed)
-            errors[nameof(QuoteSubmission.ZipCode)] = "Please enter a 5-digit ZIP code.";
+            errors[nameof(QuoteSubmission.ZipCode)] = "Please enter a valid 5-digit or ZIP+4 code.";
+
+        if (!string.IsNullOrWhiteSpace(form.PropertyNotes) && form.PropertyNotes.Trim().Length > 2000)
+            errors[nameof(QuoteSubmission.PropertyNotes)] = "Property notes must be 2,000 characters or fewer.";
 
         // BR-03: no one-time mowing / snow removal bookings.
         if (RequiresSeasonalContract(form.ServiceCategory) && !form.AcceptsSeasonalContract)
@@ -72,10 +86,10 @@ public class QuoteRequestService(
         var request = new QuoteRequest
         {
             ReferenceNumber = await GenerateUniqueReferenceAsync(db, now, ct),
-            RequesterName = form.FullName.Trim(),
-            PhoneNumber = form.PhoneNumber.Trim(),
-            EmailAddress = form.EmailAddress.Trim(),
-            PropertyStreetAddress = form.StreetAddress.Trim(),
+            RequesterName = fullName,
+            PhoneNumber = phone,
+            EmailAddress = email,
+            PropertyStreetAddress = streetAddress,
             PropertyZipCode = zip,
             PropertyType = form.PropertyType,
             ServiceAreaValidated = true,
@@ -95,12 +109,27 @@ public class QuoteRequestService(
         db.QuoteRequests.Add(request);
         await db.SaveChangesAsync(ct);
 
-        // TODO (SI-03): send the confirmation email once the notification gateway exists.
-
         var followUp = deadline is { } d
             ? $"Because you submitted during business hours, our office will contact you by " +
               $"{TimeZoneInfo.ConvertTime(d, CentralTime):h:mm tt} Central today."
             : "Our office will contact you on the next business day.";
+
+        try
+        {
+            await notifications.SendAsync(
+                [new NotificationMessage(
+                    NotificationRecipientKind.Customer,
+                    request.RequesterName,
+                    request.EmailAddress,
+                    $"Quote Request Received ({request.ReferenceNumber})",
+                    $"Hello {request.RequesterName},\n\nWe received your quote request ({request.ReferenceNumber}) for " +
+                    $"{QuoteDisplay.ServiceLabel(request.RequestedServiceCategory)} at {request.PropertyStreetAddress}. {followUp}\n\nThe Grass is Greener")],
+                ct);
+        }
+        catch
+        {
+            // Keep the persisted quote request even if the notification outbox fails.
+        }
 
         return new QuoteSubmissionResult
         {

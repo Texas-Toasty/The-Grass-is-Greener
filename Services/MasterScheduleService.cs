@@ -250,6 +250,12 @@ public class MasterScheduleService(
         if (!IsEditable(appointment.Status))
             return StaffOperationResult.RuleViolation(
                 $"This appointment is {appointment.Status} and can no longer be changed.");
+        if (appointment.ServiceContract.CustomerAccount.AccountStatus == CustomerAccountStatus.ServiceHold)
+            return StaffOperationResult.RuleViolation(
+                "This customer's account is on Service Hold for an overdue balance, so appointments cannot be scheduled or moved (BR-07).");
+        if (appointment.ServiceContract.ContractStatus != ServiceContractStatus.Active)
+            return StaffOperationResult.RuleViolation(
+                "Appointments can only be updated on active service contracts.");
 
         var config = await GetConfigAsync(db, ct);
 
@@ -467,10 +473,18 @@ public class MasterScheduleService(
             {
                 errors[nameof(AppointmentInput.WindowEnd)] = "The end time must be after the start time.";
             }
-            else if (s < businessStart || e > businessEnd)
+            else
             {
-                errors[nameof(AppointmentInput.WindowStart)] =
-                    $"Appointments must fall within business hours ({businessStart:h:mm tt} to {businessEnd:h:mm tt}) (BR-04).";
+                if (s < businessStart)
+                {
+                    errors[nameof(AppointmentInput.WindowStart)] =
+                        $"Appointments must start within business hours ({businessStart:h:mm tt} to {businessEnd:h:mm tt}) (BR-04).";
+                }
+                if (e > businessEnd)
+                {
+                    errors[nameof(AppointmentInput.WindowEnd)] =
+                        $"Appointments must end within business hours ({businessStart:h:mm tt} to {businessEnd:h:mm tt}) (BR-04).";
+                }
             }
         }
 

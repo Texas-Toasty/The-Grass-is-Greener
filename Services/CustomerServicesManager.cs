@@ -11,7 +11,8 @@ namespace TheGrassIsGreener.Services;
 /// </summary>
 public class CustomerServicesManager(
     IDbContextFactory<GrassIsGreenerDbContext> dbFactory,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    INotificationService notifications)
 {
     public async Task<CustomerOperationResult<CustomerServicesOverview>> GetOverviewAsync(
         int authenticatedCustomerId,
@@ -367,7 +368,13 @@ public class CustomerServicesManager(
 
         await db.SaveChangesAsync(ct);
 
-        // TODO (SI-03): dispatch cancellation email/SMS notification to Office Administration when gateway is wired.
+        await NotifyOfficeAdminsOfCancellationAsync(
+            db,
+            $"Customer cancelled {appointment.ServiceContract.ServiceCategory} appointment",
+            $"{account.FullName} ({account.EmailAddress}) cancelled their {appointment.ServiceContract.ServiceCategory} appointment on " +
+            $"{appointment.ScheduledDate:yyyy-MM-dd} at {appointment.Property.StreetAddress}. Last-minute fee flagged: {isLastMinute}.",
+            ct);
+
         var msg = isLastMinute
             ? $"Appointment cancelled and Office Administration notified. Because this was a same-day or within-{config.LastMinuteCancellationCutoffHours}-hour cancellation, your account has been flagged for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
             : "Appointment cancelled with no cancellation fee. Office Administration has been notified.";
@@ -416,8 +423,9 @@ public class CustomerServicesManager(
                      ?? new SystemConfiguration();
 
         var now = timeProvider.GetUtcNow();
+        var todayCentral = DateOnly.FromDateTime(BusinessTime.ToCentral(now).DateTime);
         var openAppointments = contract.Appointments
-            .Where(a => IsCancellableAppointment(a.Status))
+            .Where(a => IsCancellableAppointment(a.Status) && a.ScheduledDate >= todayCentral)
             .ToList();
 
         var triggersFee = openAppointments.Any(a => IsAppointmentLastMinute(a, now, config));
@@ -476,12 +484,13 @@ public class CustomerServicesManager(
                      ?? new SystemConfiguration();
 
         var now = timeProvider.GetUtcNow();
+        var todayCentral = DateOnly.FromDateTime(BusinessTime.ToCentral(now).DateTime);
         var account = contract.CustomerAccount;
         var anyLastMinute = false;
 
         foreach (var appt in contract.Appointments.Where(a => IsCancellableAppointment(a.Status)))
         {
-            var isLastMinute = IsAppointmentLastMinute(appt, now, config);
+            var isLastMinute = appt.ScheduledDate >= todayCentral && IsAppointmentLastMinute(appt, now, config);
             appt.Status = AppointmentStatus.Cancelled;
             appt.CancelledAt = now;
             appt.TriggeredCancellationFee = isLastMinute;
@@ -516,6 +525,12 @@ public class CustomerServicesManager(
             $"Cancelled {contract.ServiceCategory} contract at {contract.Property.StreetAddress}. Last-minute fee flagged: {anyLastMinute}.");
 
         await db.SaveChangesAsync(ct);
+
+        await NotifyOfficeAdminsOfCancellationAsync(
+            db,
+            $"Customer cancelled {contract.ServiceCategory} contract",
+            $"{account.FullName} ({account.EmailAddress}) cancelled their {contract.ServiceCategory} contract at {contract.Property.StreetAddress}. Last-minute fee flagged: {anyLastMinute}.",
+            ct);
 
         var msg = anyLastMinute
             ? $"Service contract cancelled and Office Administration notified. Because an appointment fell within the {config.LastMinuteCancellationCutoffHours}-hour cancellation window, your account has been flagged for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
@@ -630,5 +645,35 @@ public class CustomerServicesManager(
         }
 
         throw new InvalidOperationException("Could not generate a unique service enrollment reference number.");
+    }
+
+    private async Task NotifyOfficeAdminsOfCancellationAsync(
+        GrassIsGreenerDbContext db,
+        string subject,
+        string body,
+        CancellationToken ct)
+    {
+        var admins = await db.EmployeeAccounts
+            .AsNoTracking()
+            .Where(e => e.IsActive && e.Role == EmployeeRole.OfficeAdministrator)
+            .Select(e => new { e.FullName, e.EmailAddress })
+            .ToListAsync(ct);
+
+        if (admins.Count == 0)
+            return;
+
+        var outgoing = admins
+            .Select(a => new NotificationMessage(
+                NotificationRecipientKind.Employee, a.FullName, a.EmailAddress, subject, body))
+            .ToList();
+
+        try
+        {
+            await notifications.SendAsync(outgoing, ct);
+        }
+        catch
+        {
+            // Keep cancellation persisted even if the notification outbox fails.
+        }
     }
 }

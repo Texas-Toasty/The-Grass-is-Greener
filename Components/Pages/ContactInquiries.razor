@@ -1,0 +1,108 @@
+@page "/office/inquiries"
+@attribute [Authorize(Roles = "OfficeAdministrator")]
+@rendermode InteractiveServer
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ContactInquiryService InquiryService
+
+<PageTitle>Contact Inquiries | The Grass is Greener</PageTitle>
+
+<h1>Contact Inquiries</h1>
+<p class="lead">Review and follow up on general inquiries submitted through the public Contact Us page.</p>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")" role="status">@message</div>
+}
+
+@if (loading)
+{
+    <p><em>Loading contact inquiries...</em></p>
+}
+else if (inquiries.Count == 0)
+{
+    <div class="alert alert-info">No contact inquiries have been submitted yet.</div>
+}
+else
+{
+    @foreach (var inquiry in inquiries)
+    {
+        <article class="card mb-3" @key="inquiry.Id">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <strong>@inquiry.ReferenceNumber</strong> — @inquiry.FullName
+                    <span class="text-muted ms-2">@inquiry.EmailAddress</span>
+                    @if (!string.IsNullOrWhiteSpace(inquiry.PhoneNumber))
+                    {
+                        <span class="text-muted ms-2">@inquiry.PhoneNumber</span>
+                    }
+                </div>
+                <span class="badge @(inquiry.Status == ContactInquiryStatus.Resolved ? "text-bg-success" : inquiry.Status == ContactInquiryStatus.InProgress ? "text-bg-info" : "text-bg-warning")">
+                    @inquiry.Status
+                </span>
+            </div>
+            <div class="card-body">
+                <p class="mb-2">@inquiry.Message</p>
+                <div class="small text-muted">
+                    Submitted @BusinessTime.ToCentral(inquiry.SubmittedAt).ToString("g") CT
+                    @if (!string.IsNullOrWhiteSpace(inquiry.HandledByName))
+                    {
+                        <span> · Handled by @inquiry.HandledByName</span>
+                    }
+                    @if (inquiry.ResolvedAt.HasValue)
+                    {
+                        <span> · Resolved @BusinessTime.ToCentral(inquiry.ResolvedAt.Value).ToString("g") CT</span>
+                    }
+                </div>
+                @if (inquiry.Status != ContactInquiryStatus.Resolved)
+                {
+                    <div class="d-flex gap-2 mt-2">
+                        @if (inquiry.Status == ContactInquiryStatus.New)
+                        {
+                            <button class="btn btn-sm btn-outline-info" @onclick="() => UpdateAsync(inquiry.Id, ContactInquiryStatus.InProgress)">Mark In Progress</button>
+                        }
+                        <button class="btn btn-sm btn-outline-success" @onclick="() => UpdateAsync(inquiry.Id, ContactInquiryStatus.Resolved)">Mark Resolved</button>
+                    </div>
+                }
+            </div>
+        </article>
+    }
+}
+
+@code {
+    private int employeeId;
+    private bool loading = true;
+    private bool isError;
+    private string? message;
+    private IReadOnlyList<ContactInquiryView> inquiries = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(auth.User) ?? 0;
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await InquiryService.GetForOfficeAsync(employeeId);
+        if (!result.Success)
+        {
+            isError = true;
+            message = result.Message;
+            inquiries = [];
+            return;
+        }
+
+        inquiries = result.Data ?? [];
+    }
+
+    private async Task UpdateAsync(int id, ContactInquiryStatus status)
+    {
+        var result = await InquiryService.UpdateStatusAsync(employeeId, id, status);
+        isError = !result.Success;
+        message = result.Message;
+        if (result.Success)
+            await LoadAsync();
+    }
+}

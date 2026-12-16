@@ -98,12 +98,17 @@ public class ScheduleConcernService(
             return StaffOperationResult<IReadOnlyList<CrewAppointmentOption>>.WithData([]);
 
         var today = TodayCentral();
-        var rows = await db.ServiceAppointments
+        var query = db.ServiceAppointments
             .AsNoTracking()
             .Where(a => a.AssignedCrewId == crewId
                         && a.ScheduledDate >= today
                         && a.Status != AppointmentStatus.Cancelled
-                        && a.Status != AppointmentStatus.Completed)
+                        && a.Status != AppointmentStatus.Completed);
+
+        if (employee.Role == EmployeeRole.CrewMember)
+            query = query.Where(a => a.AssignedCrewMemberId == employee.Id);
+
+        var rows = await query
             .OrderBy(a => a.ScheduledDate).ThenBy(a => a.WindowStart)
             .Select(a => new
             {
@@ -150,12 +155,16 @@ public class ScheduleConcernService(
 
         if (input.ServiceAppointmentId is { } appointmentId)
         {
-            // Crew can only reference jobs on their own crew's schedule (account-scoped access, DC-01).
+            // Crew can only reference jobs on their own schedule / crew schedule (account-scoped access, DC-01).
             var crewId = await ResolveCrewIdAsync(db, employee, ct);
-            var onMyCrew = crewId is not null && await db.ServiceAppointments
-                .AnyAsync(a => a.Id == appointmentId && a.AssignedCrewId == crewId, ct);
-            if (!onMyCrew)
-                errors[nameof(ScheduleConcernInput.ServiceAppointmentId)] = "Choose one of your crew's appointments.";
+            var onMyScope = crewId is not null && await db.ServiceAppointments
+                .AnyAsync(a => a.Id == appointmentId
+                               && a.AssignedCrewId == crewId
+                               && (employee.Role != EmployeeRole.CrewMember || a.AssignedCrewMemberId == employee.Id), ct);
+            if (!onMyScope)
+                errors[nameof(ScheduleConcernInput.ServiceAppointmentId)] = employee.Role == EmployeeRole.CrewMember
+                    ? "Choose one of your assigned appointments."
+                    : "Choose one of your crew's appointments.";
         }
 
         if (errors.Count > 0)

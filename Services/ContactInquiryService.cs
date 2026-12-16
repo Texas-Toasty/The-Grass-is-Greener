@@ -6,12 +6,25 @@ using TheGrassIsGreener.Models;
 
 namespace TheGrassIsGreener.Services;
 
+public sealed record ContactInquiryView(
+    int Id,
+    string ReferenceNumber,
+    string FullName,
+    string EmailAddress,
+    string? PhoneNumber,
+    string Message,
+    DateTimeOffset SubmittedAt,
+    ContactInquiryStatus Status,
+    string? HandledByName,
+    DateTimeOffset? ResolvedAt);
+
 /// <summary>
 /// Validates and routes general Contact Us inquiries to Office Administration (FR-01.6, DC-01, KAN-26).
 /// </summary>
 public class ContactInquiryService(
     IDbContextFactory<GrassIsGreenerDbContext> dbFactory,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    INotificationService notifications)
 {
     public async Task<ContactInquiryResult> SubmitAsync(
         ContactInquirySubmission form,
@@ -53,12 +66,104 @@ public class ContactInquiryService(
 
         await db.SaveChangesAsync(ct);
 
+        await NotifyOfficeAdminsAsync(db, inquiry, ct);
+
         return new ContactInquiryResult
         {
             Success = true,
             ReferenceNumber = reference,
             ConfirmationMessage = "Your inquiry has been routed to Office Administration. We will follow up with you soon."
         };
+    }
+
+    public async Task<StaffOperationResult<IReadOnlyList<ContactInquiryView>>> GetForOfficeAsync(
+        int employeeId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var admin = await StaffAccess.RequireRoleAsync(
+            db, timeProvider, employeeId, [EmployeeRole.OfficeAdministrator],
+            "ContactInquiry.ViewQueue", nameof(ContactInquiry), null, ct);
+        if (admin is null)
+            return StaffOperationResult<IReadOnlyList<ContactInquiryView>>.FromFailure(
+                StaffOperationResult.Forbidden("Only Office Administrators can view contact inquiries."));
+
+        IReadOnlyList<ContactInquiryView> rows = await db.ContactInquiries
+            .AsNoTracking()
+            .OrderBy(i => i.Status == ContactInquiryStatus.Resolved)
+            .ThenByDescending(i => i.SubmittedAt)
+            .Select(i => new ContactInquiryView(
+                i.Id,
+                i.ReferenceNumber,
+                i.FullName,
+                i.EmailAddress,
+                i.PhoneNumber,
+                i.Message,
+                i.SubmittedAt,
+                i.Status,
+                i.HandledByEmployee == null ? null : i.HandledByEmployee.FullName,
+                i.ResolvedAt))
+            .ToListAsync(ct);
+
+        return StaffOperationResult<IReadOnlyList<ContactInquiryView>>.WithData(rows);
+    }
+
+    public async Task<StaffOperationResult> UpdateStatusAsync(
+        int employeeId, int inquiryId, ContactInquiryStatus newStatus, CancellationToken ct = default)
+    {
+        if (newStatus is not (ContactInquiryStatus.InProgress or ContactInquiryStatus.Resolved))
+            return StaffOperationResult.RuleViolation("Select a valid inquiry status.");
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var admin = await StaffAccess.RequireRoleAsync(
+            db, timeProvider, employeeId, [EmployeeRole.OfficeAdministrator],
+            "ContactInquiry.UpdateStatus", nameof(ContactInquiry), inquiryId.ToString(), ct);
+        if (admin is null)
+            return StaffOperationResult.Forbidden("Only Office Administrators can update contact inquiries.");
+
+        var inquiry = await db.ContactInquiries.FirstOrDefaultAsync(i => i.Id == inquiryId, ct);
+        if (inquiry is null)
+            return StaffOperationResult.NotFound("Contact inquiry could not be found.");
+
+        inquiry.Status = newStatus;
+        inquiry.HandledByEmployeeId = admin.Id;
+        if (newStatus == ContactInquiryStatus.Resolved)
+            inquiry.ResolvedAt = timeProvider.GetUtcNow();
+
+        StaffAccess.Audit(db, timeProvider, admin, $"ContactInquiry.{newStatus}",
+            nameof(ContactInquiry), inquiry.Id.ToString(),
+            $"Inquiry {inquiry.ReferenceNumber} updated to {newStatus}.");
+        await db.SaveChangesAsync(ct);
+        return StaffOperationResult.Ok($"Inquiry {inquiry.ReferenceNumber} marked {newStatus}.", inquiry.Id);
+    }
+
+    private async Task NotifyOfficeAdminsAsync(
+        GrassIsGreenerDbContext db, ContactInquiry inquiry, CancellationToken ct)
+    {
+        var admins = await db.EmployeeAccounts
+            .AsNoTracking()
+            .Where(e => e.IsActive && e.Role == EmployeeRole.OfficeAdministrator)
+            .Select(e => new { e.FullName, e.EmailAddress })
+            .ToListAsync(ct);
+        if (admins.Count == 0)
+            return;
+
+        var outgoing = admins
+            .Select(a => new NotificationMessage(
+                NotificationRecipientKind.Employee,
+                a.FullName,
+                a.EmailAddress,
+                $"New Contact Inquiry ({inquiry.ReferenceNumber})",
+                $"New inquiry from {inquiry.FullName} ({inquiry.EmailAddress}): {inquiry.Message}"))
+            .ToList();
+
+        try
+        {
+            await notifications.SendAsync(outgoing, ct);
+        }
+        catch
+        {
+            // Keep the inquiry persisted even if the notification outbox fails.
+        }
     }
 
     private static Dictionary<string, string> Validate(ContactInquirySubmission form)
