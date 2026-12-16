@@ -1,0 +1,402 @@
+@page "/office/schedule"
+@attribute [Authorize(Roles = nameof(EmployeeRole.OfficeAdministrator))]
+@rendermode InteractiveServer
+@inject MasterScheduleService ScheduleService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Master Schedule | The Grass is Greener</PageTitle>
+
+<h1>Master Schedule</h1>
+<p class="lead">
+    Routine appointments are scheduled Monday-Thursday during business hours. Friday is the weather buffer day.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (view is null || options is null)
+{
+    <p><em>Loading schedule...</em></p>
+}
+else
+{
+    if (success is not null)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button class="btn btn-outline-secondary" @onclick="() => ShiftWeekAsync(-7)">&larr; Previous week</button>
+        <button class="btn btn-outline-secondary" @onclick="GoToThisWeekAsync">This week</button>
+        <button class="btn btn-outline-secondary" @onclick="() => ShiftWeekAsync(7)">Next week &rarr;</button>
+        <strong class="ms-2">Week of @view.WeekStart.ToString("MMM d, yyyy")</strong>
+        <button class="btn btn-primary ms-auto" @onclick="StartCreate">New appointment</button>
+    </div>
+
+    if (panel != Panel.None)
+    {
+        <div class="card mb-4 border-primary">
+            <div class="card-header">@PanelTitle()</div>
+            <div class="card-body">
+                @if (error is not null)
+                {
+                    <div class="alert alert-danger" role="alert">@error</div>
+                }
+
+                @if (panel == Panel.Weather)
+                {
+                    @if (weatherTarget is { } target)
+                    {
+                        <p class="mb-2">
+                            Moving <strong>@target.CustomerName</strong> (@QuoteDisplay.ServiceLabel(target.Service), @target.Address)
+                            from @target.Date.ToString("dddd, MMM d") to
+                            <strong>@MasterScheduleService.FridayBufferFor(target.Date).ToString("dddd, MMM d")</strong>.
+                            The customer will be notified.
+                        </p>
+                    }
+                    <div class="row">
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="wStart">Start time</label>
+                            <input id="wStart" type="time" class="form-control" @bind="weatherForm.WindowStart" @bind:format="HH:mm" />
+                            <div class="text-danger small">@Err(nameof(WeatherMoveInput.WindowStart))</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="wEnd">End time</label>
+                            <input id="wEnd" type="time" class="form-control" @bind="weatherForm.WindowEnd" @bind:format="HH:mm" />
+                            <div class="text-danger small">@Err(nameof(WeatherMoveInput.WindowEnd))</div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="wReason">Weather reason (recorded)</label>
+                            <textarea id="wReason" class="form-control" rows="2" @bind="weatherForm.Reason" @bind:event="oninput"></textarea>
+                            <div class="text-danger small">@Err(nameof(WeatherMoveInput.Reason))</div>
+                        </div>
+                    </div>
+                    <button class="btn btn-warning" disabled="@busy" @onclick="SaveWeatherMoveAsync">Move to Friday</button>
+                    <button class="btn btn-link" @onclick="ClosePanel">Cancel</button>
+                }
+                else
+                {
+                    <div class="row">
+                        @if (panel == Panel.Create)
+                        {
+                            <div class="col-12 mb-3">
+                                <label class="form-label" for="contract">Service contract</label>
+                                <select id="contract" class="form-select" @bind="form.ServiceContractId">
+                                    <option value="">Choose a contract...</option>
+                                    @foreach (var contract in options.Contracts)
+                                    {
+                                        <option value="@contract.Id">@contract.Label</option>
+                                    }
+                                </select>
+                                <div class="text-danger small">@Err(nameof(AppointmentInput.ServiceContractId))</div>
+                            </div>
+                        }
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="date">Date</label>
+                            <input id="date" type="date" class="form-control" @bind="form.Date" @bind:format="yyyy-MM-dd" />
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.Date))</div>
+                        </div>
+                        <div class="col-md-2 mb-3">
+                            <label class="form-label" for="start">Start</label>
+                            <input id="start" type="time" class="form-control" @bind="form.WindowStart" @bind:format="HH:mm" />
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.WindowStart))</div>
+                        </div>
+                        <div class="col-md-2 mb-3">
+                            <label class="form-label" for="end">End</label>
+                            <input id="end" type="time" class="form-control" @bind="form.WindowEnd" @bind:format="HH:mm" />
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.WindowEnd))</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label" for="crew">Crew</label>
+                            <select id="crew" class="form-select" @bind="form.CrewId" @bind:after="OnCrewChanged">
+                                <option value="">Unassigned</option>
+                                @foreach (var crew in options.Crews)
+                                {
+                                    <option value="@crew.Id">@crew.Name</option>
+                                }
+                            </select>
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.CrewId))</div>
+                        </div>
+                        <div class="col-md-2 mb-3">
+                            <label class="form-label" for="member">Crew member</label>
+                            <select id="member" class="form-select" @bind="form.CrewMemberId" disabled="@(form.CrewId is null)">
+                                <option value="">Any</option>
+                                @foreach (var member in MembersOfSelectedCrew())
+                                {
+                                    <option value="@member.Id">@member.Name</option>
+                                }
+                            </select>
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.CrewMemberId))</div>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary" disabled="@busy" @onclick="SaveAppointmentAsync">
+                        @(panel == Panel.Create ? "Schedule appointment" : "Save changes")
+                    </button>
+                    <button class="btn btn-link" @onclick="ClosePanel">Cancel</button>
+                }
+            </div>
+        </div>
+    }
+    else if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    for (var i = 0; i < 5; i++)
+    {
+        var day = view.WeekStart.AddDays(i);
+        var isFriday = day.DayOfWeek == DayOfWeek.Friday;
+        var items = view.Items.Where(x => x.Date == day).ToList();
+
+        <div class="card mb-3 @(isFriday ? "border-warning" : "")">
+            <div class="card-header d-flex justify-content-between align-items-center @(isFriday ? "bg-warning-subtle" : "")">
+                <strong>@day.ToString("dddd, MMM d")</strong>
+                @if (isFriday)
+                {
+                    <span class="badge text-bg-warning">Weather buffer day</span>
+                }
+                else
+                {
+                    <span class="text-muted small">@items.Count appointment@(items.Count == 1 ? "" : "s")</span>
+                }
+            </div>
+            @if (items.Count == 0)
+            {
+                <div class="card-body text-muted">
+                    @(isFriday ? "No weather-delayed appointments." : "Nothing scheduled.")
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>Time</th><th>Customer</th><th>Service</th><th>Address</th><th>Crew</th><th>Status</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in items)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@item.WindowStart.ToString("h:mm tt") - @item.WindowEnd.ToString("h:mm tt")</td>
+                                    <td>
+                                        @item.CustomerName
+                                        @if (item.AccountOnHold)
+                                        {
+                                            <span class="badge text-bg-danger ms-1">Service hold</span>
+                                        }
+                                    </td>
+                                    <td>@QuoteDisplay.ServiceLabel(item.Service)</td>
+                                    <td>@item.Address, @item.ZipCode</td>
+                                    <td>
+                                        @(item.CrewName ?? "Unassigned")
+                                        @if (item.CrewMemberName is not null)
+                                        {
+                                            <div class="small text-muted">@item.CrewMemberName</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (item.Status != AppointmentStatus.Scheduled)
+                                        {
+                                            <span class="badge text-bg-secondary">@item.Status</span>
+                                        }
+                                        @if (item.WeatherDelayReason is not null)
+                                        {
+                                            <div class="small text-muted">Weather: @item.WeatherDelayReason</div>
+                                        }
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        @if (item.IsEditable)
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(item)">Edit</button>
+                                            @if (item.CanMoveToFriday)
+                                            {
+                                                <button class="btn btn-sm btn-outline-warning" @onclick="() => StartWeatherMove(item)">Move to Friday</button>
+                                            }
+                                            @if (confirmDeleteId == item.Id)
+                                            {
+                                                <button class="btn btn-sm btn-danger" disabled="@busy" @onclick="() => DeleteAsync(item.Id)">Confirm delete</button>
+                                                <button class="btn btn-sm btn-link" @onclick="() => confirmDeleteId = null">Keep</button>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => confirmDeleteId = item.Id">Delete</button>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private enum Panel { None, Create, Edit, Weather }
+
+    private ScheduleWeekView? view;
+    private ScheduleFormOptions? options;
+    private DateOnly anchorDate;
+    private int employeeId;
+    private string? loadError;
+    private string? success;
+    private string? error;
+    private bool busy;
+    private Panel panel = Panel.None;
+    private int editingId;
+    private int? confirmDeleteId;
+    private ScheduleItem? weatherTarget;
+    private AppointmentInput form = new();
+    private WeatherMoveInput weatherForm = new();
+    private Dictionary<string, string> fieldErrors = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        anchorDate = ScheduleService.TodayCentral();
+
+        var optionsResult = await ScheduleService.GetFormOptionsAsync(employeeId);
+        if (!optionsResult.Success)
+        {
+            loadError = optionsResult.Message;
+            return;
+        }
+        options = optionsResult.Data;
+        await LoadWeekAsync();
+    }
+
+    private async Task LoadWeekAsync()
+    {
+        var result = await ScheduleService.GetWeekAsync(employeeId, anchorDate);
+        if (!result.Success)
+        {
+            loadError = result.Message;
+            return;
+        }
+        view = result.Data;
+    }
+
+    private async Task ShiftWeekAsync(int days)
+    {
+        anchorDate = anchorDate.AddDays(days);
+        confirmDeleteId = null;
+        await LoadWeekAsync();
+    }
+
+    private async Task GoToThisWeekAsync()
+    {
+        anchorDate = ScheduleService.TodayCentral();
+        confirmDeleteId = null;
+        await LoadWeekAsync();
+    }
+
+    private string? Err(string key) => fieldErrors.TryGetValue(key, out var message) ? message : null;
+
+    private string PanelTitle() => panel switch
+    {
+        Panel.Create => "New appointment",
+        Panel.Edit => "Edit appointment",
+        _ => "Move to Friday weather buffer"
+    };
+
+    private IReadOnlyList<CrewMemberOption> MembersOfSelectedCrew() =>
+        options?.Crews.FirstOrDefault(c => c.Id == form.CrewId)?.Members ?? [];
+
+    private void OnCrewChanged() => form.CrewMemberId = null;
+
+    private void ResetMessages()
+    {
+        success = null;
+        error = null;
+        fieldErrors = new();
+        confirmDeleteId = null;
+    }
+
+    private void StartCreate()
+    {
+        ResetMessages();
+        form = new AppointmentInput { WindowStart = new TimeOnly(9, 0), WindowEnd = new TimeOnly(10, 0) };
+        panel = Panel.Create;
+    }
+
+    private void StartEdit(ScheduleItem item)
+    {
+        ResetMessages();
+        editingId = item.Id;
+        form = new AppointmentInput
+        {
+            ServiceContractId = item.ServiceContractId,
+            Date = item.Date,
+            WindowStart = item.WindowStart,
+            WindowEnd = item.WindowEnd,
+            CrewId = item.CrewId,
+            CrewMemberId = item.CrewMemberId
+        };
+        panel = Panel.Edit;
+    }
+
+    private void StartWeatherMove(ScheduleItem item)
+    {
+        ResetMessages();
+        editingId = item.Id;
+        weatherTarget = item;
+        weatherForm = new WeatherMoveInput { WindowStart = item.WindowStart, WindowEnd = item.WindowEnd };
+        panel = Panel.Weather;
+    }
+
+    private void ClosePanel()
+    {
+        ResetMessages();
+        panel = Panel.None;
+    }
+
+    private Task SaveAppointmentAsync() =>
+        RunAsync(() => panel == Panel.Create
+            ? ScheduleService.CreateAppointmentAsync(employeeId, form)
+            : ScheduleService.UpdateAppointmentAsync(employeeId, editingId, form), form.Date);
+
+    private Task SaveWeatherMoveAsync() =>
+        RunAsync(() => ScheduleService.MoveToFridayBufferAsync(employeeId, editingId, weatherForm));
+
+    private Task DeleteAsync(int appointmentId) =>
+        RunAsync(() => ScheduleService.DeleteAppointmentAsync(employeeId, appointmentId));
+
+    private async Task RunAsync(Func<Task<StaffOperationResult>> action, DateOnly? showWeekOf = null)
+    {
+        busy = true;
+        success = null;
+        error = null;
+        fieldErrors = new();
+        try
+        {
+            var result = await action();
+            if (result.Success)
+            {
+                success = result.Message;
+                panel = Panel.None;
+                confirmDeleteId = null;
+                // After creating or editing, jump to the week of the saved appointment so the change is visible.
+                if (showWeekOf is { } savedDate)
+                    anchorDate = savedDate;
+                await LoadWeekAsync();
+            }
+            else
+            {
+                error = result.Message;
+                fieldErrors = result.FieldErrors.ToDictionary(kv => kv.Key, kv => kv.Value);
+            }
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while saving. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

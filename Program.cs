@@ -22,6 +22,10 @@ builder.Services.AddScoped<ContactInquiryService>();
 builder.Services.AddScoped<AnonymousReviewService>();
 builder.Services.AddScoped<StaffAccountService>();
 builder.Services.AddScoped<QuoteReviewService>();
+builder.Services.AddScoped<INotificationService, OutboxNotificationService>();
+builder.Services.AddScoped<MasterScheduleService>();
+builder.Services.AddScoped<ScheduleConcernService>();
+builder.Services.AddScoped<WeatherAlertService>();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -50,6 +54,7 @@ if (app.Environment.IsDevelopment())
     await DbSeeder.SeedAsync(db);
     await CustomerPortalSeeder.SeedAsync(db);
     await StaffPortalSeeder.SeedAsync(db);
+    await SchedulingDemoSeeder.SeedAsync(db);
 }
 
 // Configure the HTTP request pipeline.

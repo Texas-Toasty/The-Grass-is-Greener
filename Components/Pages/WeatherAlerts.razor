@@ -1,0 +1,395 @@
+@page "/office/weather-alerts"
+@attribute [Authorize(Roles = nameof(EmployeeRole.OfficeAdministrator))]
+@rendermode InteractiveServer
+@inject WeatherAlertService AlertService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject TimeProvider Clock
+
+<PageTitle>Weather Alerts | The Grass is Greener</PageTitle>
+
+<h1>Weather Alerts</h1>
+<p class="lead">
+    Notify the customers and crews affected by a weather disruption. Friday is the weather buffer day;
+    move delayed jobs on the <a href="/office/schedule">Master Schedule</a>.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (recent is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    if (success is not null)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+    if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header">1. Compose the alert</div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3 mb-3">
+                    <label class="form-label" for="alertDate">Affected date</label>
+                    <input id="alertDate" type="date" class="form-control" @bind="form.AffectedDate" @bind:format="yyyy-MM-dd" @bind:after="ClearPreview" />
+                    <div class="text-danger small">@Err(nameof(WeatherAlertInput.AffectedDate))</div>
+                </div>
+                <div class="col-md-4 mb-3">
+                    <label class="form-label" for="alertZone">Crew zone</label>
+                    <select id="alertZone" class="form-select" @bind="form.Zone" @bind:after="ClearPreview">
+                        <option value="">All zones</option>
+                        @foreach (var zone in zones)
+                        {
+                            <option value="@zone">@zone</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5 mb-3">
+                    <label class="form-label" for="alertScope">Send to</label>
+                    <select id="alertScope" class="form-select" @bind="form.Scope" @bind:after="ClearPreview">
+                        <option value="@WeatherAlertRecipientScope.BothCustomersAndCrews">Affected customers and crews</option>
+                        <option value="@WeatherAlertRecipientScope.AffectedCustomers">Affected customers only</option>
+                        <option value="@WeatherAlertRecipientScope.AffectedCrews">Affected crews only</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="mb-2">
+                <label class="form-label" for="alertMessage">Message</label>
+                <div class="mb-1">
+                    <span class="small text-muted me-1">Quick start:</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => UseTemplate(SnowTemplate)">Snow / ice</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => UseTemplate(StormTemplate)">Storm / lightning</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => UseTemplate(RescheduleTemplate)">Moved to Friday</button>
+                </div>
+                <textarea id="alertMessage" class="form-control" rows="4" @bind="form.Message" @bind:event="oninput"></textarea>
+                <div class="text-danger small">@Err(nameof(WeatherAlertInput.Message))</div>
+            </div>
+            <div class="form-check mb-3">
+                <input id="includeDetails" type="checkbox" class="form-check-input" @bind="form.IncludeAppointmentDetails" />
+                <label for="includeDetails" class="form-check-label">
+                    Include each customer's affected appointment(s) in their message
+                </label>
+            </div>
+
+            <button class="btn btn-outline-primary" disabled="@busy" @onclick="PreviewAsync">Preview affected recipients</button>
+        </div>
+    </div>
+
+    if (preview is not null)
+    {
+        <div class="card mb-4 border-primary">
+            <div class="card-header">2. Choose recipients</div>
+            <div class="card-body">
+                @if (preview.Customers.Count == 0 && preview.Employees.Count == 0)
+                {
+                    <div class="alert alert-info mb-0">
+                        Nobody has an appointment matching that date and zone, so there is no one to alert.
+                    </div>
+                }
+                else
+                {
+                    @if (preview.Customers.Count > 0)
+                    {
+                        <h2 class="h6">
+                            Customers (@selectedCustomers.Count of @preview.Customers.Count selected)
+                            <button class="btn btn-link btn-sm" @onclick="() => SelectAllCustomers(true)">All</button>
+                            <button class="btn btn-link btn-sm" @onclick="() => SelectAllCustomers(false)">None</button>
+                        </h2>
+                        <ul class="list-group mb-3">
+                            @foreach (var customer in preview.Customers)
+                            {
+                                <li class="list-group-item">
+                                    <div class="form-check">
+                                        <input id="c-@customer.Id" type="checkbox" class="form-check-input"
+                                               checked="@selectedCustomers.Contains(customer.Id)"
+                                               @onchange="e => ToggleCustomer(customer.Id, e)" />
+                                        <label for="c-@customer.Id" class="form-check-label">
+                                            <strong>@customer.Name</strong> <span class="text-muted small">@customer.Email</span>
+                                        </label>
+                                    </div>
+                                    @foreach (var appointment in customer.Appointments)
+                                    {
+                                        <div class="small text-muted ms-4">@appointment</div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    @if (preview.Employees.Count > 0)
+                    {
+                        <h2 class="h6">
+                            Crew members (@selectedEmployees.Count of @preview.Employees.Count selected)
+                            <button class="btn btn-link btn-sm" @onclick="() => SelectAllEmployees(true)">All</button>
+                            <button class="btn btn-link btn-sm" @onclick="() => SelectAllEmployees(false)">None</button>
+                        </h2>
+                        <ul class="list-group mb-3">
+                            @foreach (var employee in preview.Employees)
+                            {
+                                <li class="list-group-item">
+                                    <div class="form-check">
+                                        <input id="e-@employee.Id" type="checkbox" class="form-check-input"
+                                               checked="@selectedEmployees.Contains(employee.Id)"
+                                               @onchange="e => ToggleEmployee(employee.Id, e)" />
+                                        <label for="e-@employee.Id" class="form-check-label">
+                                            <strong>@employee.Name</strong>
+                                            <span class="badge text-bg-light border">@employee.Role</span>
+                                            <span class="text-muted small">@employee.CrewName - @employee.CrewJobCount job(s)</span>
+                                        </label>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    <button class="btn btn-danger" disabled="@(busy || selectedCustomers.Count + selectedEmployees.Count == 0)" @onclick="SendAsync">
+                        Send alert to @(selectedCustomers.Count + selectedEmployees.Count) recipient(s)
+                    </button>
+                }
+            </div>
+        </div>
+    }
+
+    <h2 class="h4">Recent alerts</h2>
+    if (recent.Count == 0)
+    {
+        <p class="text-muted">No alerts have been sent yet.</p>
+    }
+    else
+    {
+        foreach (var alert in recent)
+        {
+            <div class="card mb-2">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <strong>For @alert.AffectedDate.ToString("dddd, MMM d, yyyy")@(alert.Zone is null ? "" : " - " + alert.Zone)</strong>
+                        <span>
+                            <span class="badge @DeliveryCss(alert.DeliveryStatus)">@alert.DeliveryStatus</span>
+                            <span class="small text-muted ms-1">@alert.Sent delivered, @alert.Failed failed</span>
+                        </span>
+                    </div>
+                    <div class="small text-muted">Sent @BusinessTime.FormatDateTime(alert.DispatchedAt) CT by @alert.IssuedBy</div>
+                    <p class="mb-1 mt-2">@alert.Message</p>
+                    <button class="btn btn-link btn-sm px-0" @onclick="() => ToggleDeliveriesAsync(alert.Id)">
+                        @(expandedAlertId == alert.Id ? "Hide delivery details" : "Show delivery details")
+                    </button>
+                    @if (expandedAlertId == alert.Id && deliveries is not null)
+                    {
+                        <table class="table table-sm mt-2 mb-0">
+                            <thead><tr><th>Recipient</th><th>Email</th><th>Type</th><th>Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var delivery in deliveries)
+                                {
+                                    <tr>
+                                        <td>@delivery.RecipientName</td>
+                                        <td>@delivery.RecipientEmail</td>
+                                        <td>@delivery.Kind</td>
+                                        <td>
+                                            <span class="badge @(delivery.Status == NotificationDispatchStatus.Sent ? "text-bg-success" : "text-bg-danger")">@delivery.Status</span>
+                                            @delivery.FailureReason
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private const string SnowTemplate =
+        "Heavy snow and ice are expected. Services scheduled for this day may be delayed or moved to Friday, " +
+        "our weather buffer day. Please keep walkways and vehicles clear where you can.";
+    private const string StormTemplate =
+        "Severe storms are expected. For everyone's safety, outdoor services scheduled for this day may be postponed. " +
+        "We will confirm any changes as soon as we can.";
+    private const string RescheduleTemplate =
+        "Because of weather, your service has been moved to Friday, our weather buffer day. " +
+        "We will confirm your new time shortly.";
+
+    private WeatherAlertInput form = new();
+    private IReadOnlyList<string> zones = [];
+    private IReadOnlyList<WeatherAlertSummary>? recent;
+    private IReadOnlyList<AlertDelivery>? deliveries;
+    private AffectedRecipients? preview;
+    private readonly HashSet<int> selectedCustomers = [];
+    private readonly HashSet<int> selectedEmployees = [];
+    private Dictionary<string, string> fieldErrors = new();
+    private int employeeId;
+    private int? expandedAlertId;
+    private bool busy;
+    private string? loadError;
+    private string? success;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        form.AffectedDate = DateOnly.FromDateTime(BusinessTime.ToCentral(Clock.GetUtcNow()).DateTime);
+
+        var zoneResult = await AlertService.GetZonesAsync(employeeId);
+        if (!zoneResult.Success)
+        {
+            loadError = zoneResult.Message;
+            return;
+        }
+        zones = zoneResult.Data ?? [];
+        await LoadRecentAsync();
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        var result = await AlertService.GetRecentAlertsAsync(employeeId);
+        if (!result.Success)
+        {
+            loadError = result.Message;
+            return;
+        }
+        recent = result.Data;
+    }
+
+    private string? Err(string key) => fieldErrors.TryGetValue(key, out var message) ? message : null;
+
+    private static string DeliveryCss(AlertDeliveryStatus status) => status switch
+    {
+        AlertDeliveryStatus.Sent => "text-bg-success",
+        AlertDeliveryStatus.PartiallyFailed => "text-bg-warning",
+        AlertDeliveryStatus.Failed => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
+
+    private void UseTemplate(string text) => form.Message = text;
+
+    // Changing the date, zone or audience makes the previewed recipient list stale.
+    private void ClearPreview()
+    {
+        preview = null;
+        selectedCustomers.Clear();
+        selectedEmployees.Clear();
+    }
+
+    private async Task PreviewAsync()
+    {
+        success = null;
+        error = null;
+        fieldErrors = new();
+
+        if (form.AffectedDate is not { } date)
+        {
+            fieldErrors[nameof(WeatherAlertInput.AffectedDate)] = "Choose the date affected by the weather.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var result = await AlertService.PreviewRecipientsAsync(employeeId, date, form.Zone, form.Scope);
+            if (!result.Success)
+            {
+                error = result.Message;
+                return;
+            }
+
+            preview = result.Data;
+            selectedCustomers.Clear();
+            selectedEmployees.Clear();
+            foreach (var customer in preview!.Customers)
+                selectedCustomers.Add(customer.Id);
+            foreach (var employee in preview.Employees)
+                selectedEmployees.Add(employee.Id);
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while finding affected recipients. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ToggleCustomer(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true) selectedCustomers.Add(id); else selectedCustomers.Remove(id);
+    }
+
+    private void ToggleEmployee(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true) selectedEmployees.Add(id); else selectedEmployees.Remove(id);
+    }
+
+    private void SelectAllCustomers(bool all)
+    {
+        selectedCustomers.Clear();
+        if (all && preview is not null)
+            foreach (var customer in preview.Customers) selectedCustomers.Add(customer.Id);
+    }
+
+    private void SelectAllEmployees(bool all)
+    {
+        selectedEmployees.Clear();
+        if (all && preview is not null)
+            foreach (var employee in preview.Employees) selectedEmployees.Add(employee.Id);
+    }
+
+    private async Task SendAsync()
+    {
+        busy = true;
+        success = null;
+        error = null;
+        fieldErrors = new();
+        try
+        {
+            form.SelectedCustomerIds = selectedCustomers.ToList();
+            form.SelectedEmployeeIds = selectedEmployees.ToList();
+
+            var result = await AlertService.SendAlertAsync(employeeId, form);
+            if (result.Success)
+            {
+                success = result.Message;
+                form.Message = string.Empty;
+                ClearPreview();
+                await LoadRecentAsync();
+            }
+            else
+            {
+                error = result.Message;
+                fieldErrors = result.FieldErrors.ToDictionary(kv => kv.Key, kv => kv.Value);
+                await LoadRecentAsync();
+            }
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while sending the alert. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ToggleDeliveriesAsync(int alertId)
+    {
+        if (expandedAlertId == alertId)
+        {
+            expandedAlertId = null;
+            return;
+        }
+
+        var result = await AlertService.GetDeliveriesAsync(employeeId, alertId);
+        deliveries = result.Success ? result.Data : [];
+        expandedAlertId = alertId;
+    }
+}

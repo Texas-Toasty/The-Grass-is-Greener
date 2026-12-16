@@ -216,3 +216,22 @@ public enum QuoteContactMethod
     TextMessage = 2,
     Other = 3
 }
+
+/// <summary>
+/// Who a recorded notification was addressed to (SI-03).
+/// </summary>
+public enum NotificationRecipientKind
+{
+    Customer = 0,
+    Employee = 1
+}
+
+/// <summary>
+/// Delivery outcome of one notification handed to the notification service (SI-03, NFR-02).
+/// </summary>
+public enum NotificationDispatchStatus
+{
+    Queued = 0,
+    Sent = 1,
+    Failed = 2
+}
