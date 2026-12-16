@@ -106,7 +106,12 @@
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
 
-        var defaultTarget = employee.Role == EmployeeRole.OfficeAdministrator ? "/office/quotes" : "/";
+        var defaultTarget = employee.Role switch
+        {
+            EmployeeRole.OfficeAdministrator => "/office/quotes",
+            EmployeeRole.CrewMember or EmployeeRole.CrewLeader => "/crew/concerns",
+            _ => "/"
+        };
         var target = IsSafeLocalReturnUrl(ReturnUrl) ? ReturnUrl! : defaultTarget;
         Navigation.NavigateTo(target, forceLoad: true);
     }

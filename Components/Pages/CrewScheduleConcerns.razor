@@ -1,0 +1,176 @@
+@page "/crew/concerns"
+@attribute [Authorize(Roles = nameof(EmployeeRole.CrewMember) + "," + nameof(EmployeeRole.CrewLeader))]
+@rendermode InteractiveServer
+@inject ScheduleConcernService ConcernService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Schedule Concerns | The Grass is Greener</PageTitle>
+
+<h1>Schedule Concerns</h1>
+<p class="lead">
+    Tell the office about a scheduling problem or suggest a change to an appointment.
+    You cannot edit the Master Schedule yourself; the Office Administrator reviews every request.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (appointments is null || mine is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    if (success is not null)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+    if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <div class="card mb-4">
+        <div class="card-header">New concern or suggested change</div>
+        <div class="card-body">
+            <div class="mb-3">
+                <label class="form-label" for="appointment">Related appointment <span class="text-muted">(optional)</span></label>
+                <select id="appointment" class="form-select" @bind="form.ServiceAppointmentId">
+                    <option value="">Not about a specific appointment</option>
+                    @foreach (var option in appointments)
+                    {
+                        <option value="@option.Id">@option.Label</option>
+                    }
+                </select>
+                <div class="text-danger small">@Err(nameof(ScheduleConcernInput.ServiceAppointmentId))</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="details">What is the concern or suggested change?</label>
+                <textarea id="details" class="form-control" rows="3" @bind="form.Details" @bind:event="oninput"></textarea>
+                <div class="text-danger small">@Err(nameof(ScheduleConcernInput.Details))</div>
+            </div>
+            <div class="mb-3 col-md-4 px-0">
+                <label class="form-label" for="proposed">Suggested new date <span class="text-muted">(optional)</span></label>
+                <input id="proposed" type="date" class="form-control" value="@FormInput.DateText(form.ProposedDate)" @onchange="e => form.ProposedDate = FormInput.ParseDate(e.Value, form.ProposedDate)" />
+                <div class="text-danger small">@Err(nameof(ScheduleConcernInput.ProposedDate))</div>
+            </div>
+            <button class="btn btn-primary" disabled="@busy" @onclick="SubmitAsync">Send to the office</button>
+        </div>
+    </div>
+
+    <h2 class="h4">My submissions</h2>
+    if (mine.Count == 0)
+    {
+        <p class="text-muted">You have not submitted any concerns yet.</p>
+    }
+    else
+    {
+        foreach (var item in mine)
+        {
+            <div class="card mb-2">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between">
+                        <span class="small text-muted">Sent @BusinessTime.FormatDateTime(item.SubmittedAt) CT</span>
+                        <span class="badge @StatusCss(item.Status)">@StatusText(item.Status)</span>
+                    </div>
+                    <p class="mb-1 mt-2">@item.Details</p>
+                    @if (item.AppointmentSummary is not null)
+                    {
+                        <div class="small text-muted">Appointment: @item.AppointmentSummary</div>
+                    }
+                    @if (item.ProposedDate is { } proposed)
+                    {
+                        <div class="small text-muted">Suggested date: @proposed.ToString("ddd, MMM d, yyyy")</div>
+                    }
+                    @if (item.ReviewedAt is { } reviewedAt)
+                    {
+                        <div class="mt-2 small">
+                            <strong>@StatusText(item.Status)</strong> by @item.ReviewedBy, @BusinessTime.FormatDateTime(reviewedAt) CT.
+                            @item.ReviewNotes
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private IReadOnlyList<CrewAppointmentOption>? appointments;
+    private IReadOnlyList<MyConcernItem>? mine;
+    private ScheduleConcernInput form = new();
+    private Dictionary<string, string> fieldErrors = new();
+    private int employeeId;
+    private bool busy;
+    private string? loadError;
+    private string? success;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var options = await ConcernService.GetMyAppointmentOptionsAsync(employeeId);
+        var submissions = await ConcernService.GetMySubmissionsAsync(employeeId);
+        if (!options.Success || !submissions.Success)
+        {
+            loadError = options.Message ?? submissions.Message;
+            return;
+        }
+        appointments = options.Data;
+        mine = submissions.Data;
+    }
+
+    private string? Err(string key) => fieldErrors.TryGetValue(key, out var message) ? message : null;
+
+    private static string StatusText(ReportReviewStatus status) => status switch
+    {
+        ReportReviewStatus.Approved => "Approved",
+        ReportReviewStatus.Declined => "Declined",
+        _ => "Waiting for the office"
+    };
+
+    private static string StatusCss(ReportReviewStatus status) => status switch
+    {
+        ReportReviewStatus.Approved => "text-bg-success",
+        ReportReviewStatus.Declined => "text-bg-secondary",
+        _ => "text-bg-warning"
+    };
+
+    private async Task SubmitAsync()
+    {
+        busy = true;
+        success = null;
+        error = null;
+        fieldErrors = new();
+        try
+        {
+            var result = await ConcernService.SubmitConcernAsync(employeeId, form);
+            if (result.Success)
+            {
+                success = result.Message;
+                form = new ScheduleConcernInput();
+                await LoadAsync();
+            }
+            else
+            {
+                error = result.Message;
+                fieldErrors = result.FieldErrors.ToDictionary(kv => kv.Key, kv => kv.Value);
+            }
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while sending your concern. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

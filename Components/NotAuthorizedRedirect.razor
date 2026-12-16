@@ -19,9 +19,15 @@ else if (!IsStaffPath)
     [Parameter, EditorRequired]
     public ClaimsPrincipal User { get; set; } = default!;
 
-    private bool IsStaffPath =>
-        ("/" + Navigation.ToBaseRelativePath(Navigation.Uri))
-            .StartsWith("/office", StringComparison.OrdinalIgnoreCase);
+    private bool IsStaffPath
+    {
+        get
+        {
+            var path = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+            return path.StartsWith("/office", StringComparison.OrdinalIgnoreCase)
+                   || path.StartsWith("/crew", StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     protected override void OnInitialized()
     {

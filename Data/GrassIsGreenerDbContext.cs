@@ -28,6 +28,7 @@ public class GrassIsGreenerDbContext : DbContext
     public DbSet<CrewReport> CrewReports => Set<CrewReport>();
     public DbSet<WeatherAlert> WeatherAlerts => Set<WeatherAlert>();
     public DbSet<AnonymousReview> AnonymousReviews => Set<AnonymousReview>();
+    public DbSet<NotificationLog> NotificationLogs => Set<NotificationLog>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ServiceOffering> ServiceOfferings => Set<ServiceOffering>();
     public DbSet<ContactInquiry> ContactInquiries => Set<ContactInquiry>();

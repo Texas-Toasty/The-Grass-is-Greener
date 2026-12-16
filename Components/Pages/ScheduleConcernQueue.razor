@@ -1,0 +1,215 @@
+@page "/office/schedule-concerns"
+@attribute [Authorize(Roles = nameof(EmployeeRole.OfficeAdministrator))]
+@rendermode InteractiveServer
+@inject ScheduleConcernService ConcernService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Schedule Concerns | The Grass is Greener</PageTitle>
+
+<h1>Schedule Concerns</h1>
+<p class="lead">
+    Concerns and suggested changes from Crew Members and Crew Leaders. Crews cannot edit the Master Schedule;
+    you decide here, then update the schedule yourself if a change is needed.
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (view is null)
+{
+    <p><em>Loading concerns...</em></p>
+}
+else
+{
+    if (success is not null)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+    if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <ul class="nav nav-pills mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(filter == ConcernQueueFilter.Open ? "active" : "")" @onclick="() => SetFilterAsync(ConcernQueueFilter.Open)">
+                Needs decision <span class="badge text-bg-light">@view.OpenCount</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(filter == ConcernQueueFilter.Approved ? "active" : "")" @onclick="() => SetFilterAsync(ConcernQueueFilter.Approved)">
+                Approved <span class="badge text-bg-light">@view.ApprovedCount</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(filter == ConcernQueueFilter.Declined ? "active" : "")" @onclick="() => SetFilterAsync(ConcernQueueFilter.Declined)">
+                Declined <span class="badge text-bg-light">@view.DeclinedCount</span>
+            </button>
+        </li>
+    </ul>
+
+    if (view.Items.Count == 0)
+    {
+        <div class="alert alert-info">No schedule concerns in this view.</div>
+    }
+
+    foreach (var item in view.Items)
+    {
+        <div class="card mb-3 @(item.IsOpen ? "border-warning" : "")">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>
+                    <strong>@item.SubmitterName</strong>
+                    <span class="badge text-bg-light border ms-1">@item.SubmitterRole</span>
+                    @if (item.CrewName is not null)
+                    {
+                        <span class="text-muted small ms-1">@item.CrewName</span>
+                    }
+                </span>
+                <span class="small text-muted">Submitted @BusinessTime.FormatDateTime(item.SubmittedAt) CT</span>
+            </div>
+            <div class="card-body">
+                <p class="mb-2">@item.Details</p>
+                <dl class="row mb-2 small">
+                    @if (item.AppointmentSummary is not null)
+                    {
+                        <dt class="col-sm-3">Related appointment</dt>
+                        <dd class="col-sm-9">@item.AppointmentSummary</dd>
+                    }
+                    @if (item.ProposedDate is { } proposed)
+                    {
+                        <dt class="col-sm-3">Suggested date</dt>
+                        <dd class="col-sm-9">@proposed.ToString("dddd, MMM d, yyyy")</dd>
+                    }
+                </dl>
+
+                @if (item.IsOpen)
+                {
+                    @if (selectedId == item.Id)
+                    {
+                        <div class="mb-2">
+                            <label class="form-label" for="notes-@item.Id">Notes to the crew <span class="text-muted">(required to decline)</span></label>
+                            <textarea id="notes-@item.Id" class="form-control" rows="2" @bind="decision.Notes" @bind:event="oninput"></textarea>
+                            <div class="text-danger small">@Err(nameof(ConcernDecisionInput.Notes))</div>
+                        </div>
+                        <button class="btn btn-success" disabled="@busy" @onclick="() => DecideAsync(item.Id, true)">Approve</button>
+                        <button class="btn btn-outline-danger" disabled="@busy" @onclick="() => DecideAsync(item.Id, false)">Decline</button>
+                        <button class="btn btn-link" @onclick="CancelSelection">Cancel</button>
+                        <div class="small text-muted mt-2">
+                            Approving records your decision and notifies the employee. It does not change the schedule by itself;
+                            use the <a href="/office/schedule">Master Schedule</a> to make the change.
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary" @onclick="() => Select(item.Id)">Review and decide</button>
+                    }
+                }
+                else
+                {
+                    <div class="alert @(item.Status == ReportReviewStatus.Approved ? "alert-success" : "alert-secondary") mb-0">
+                        <strong>@item.Status</strong>
+                        @if (item.ReviewedBy is not null && item.ReviewedAt is { } reviewedAt)
+                        {
+                            <span> by @item.ReviewedBy, @BusinessTime.FormatDateTime(reviewedAt) CT</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.ReviewNotes))
+                        {
+                            <div>@item.ReviewNotes</div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private ConcernQueueView? view;
+    private ConcernQueueFilter filter = ConcernQueueFilter.Open;
+    private ConcernDecisionInput decision = new();
+    private Dictionary<string, string> fieldErrors = new();
+    private int employeeId;
+    private int? selectedId;
+    private bool busy;
+    private string? loadError;
+    private string? success;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await ConcernService.GetQueueAsync(employeeId, filter);
+        if (!result.Success)
+        {
+            loadError = result.Message;
+            return;
+        }
+        loadError = null;
+        view = result.Data;
+    }
+
+    private async Task SetFilterAsync(ConcernQueueFilter newFilter)
+    {
+        filter = newFilter;
+        CancelSelection();
+        await LoadAsync();
+    }
+
+    private string? Err(string key) => fieldErrors.TryGetValue(key, out var message) ? message : null;
+
+    private void Select(int id)
+    {
+        selectedId = id;
+        decision = new ConcernDecisionInput();
+        fieldErrors = new();
+        error = null;
+    }
+
+    private void CancelSelection()
+    {
+        selectedId = null;
+        fieldErrors = new();
+        error = null;
+    }
+
+    private async Task DecideAsync(int reportId, bool approve)
+    {
+        busy = true;
+        success = null;
+        error = null;
+        fieldErrors = new();
+        try
+        {
+            var result = approve
+                ? await ConcernService.ApproveAsync(employeeId, reportId, decision)
+                : await ConcernService.DeclineAsync(employeeId, reportId, decision);
+
+            if (result.Success)
+            {
+                success = result.Message;
+                selectedId = null;
+                await LoadAsync();
+            }
+            else
+            {
+                error = result.Message;
+                fieldErrors = result.FieldErrors.ToDictionary(kv => kv.Key, kv => kv.Value);
+            }
+        }
+        catch (Exception)
+        {
+            error = "Something went wrong while saving the decision. Please try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
