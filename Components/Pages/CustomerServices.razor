@@ -1,0 +1,406 @@
+@page "/account/services"
+@attribute [Authorize(Roles = "Customer")]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject AuthenticationStateProvider AuthStateProvider
+@inject CustomerServicesManager ServicesManager
+
+<PageTitle>My Services &amp; Schedule | The Grass is Greener</PageTitle>
+
+<h1>My Services &amp; Schedule</h1>
+
+@if (loading)
+{
+    <p><em>Loading your contracts and schedule...</em></p>
+}
+else if (overview is null)
+{
+    <div class="alert alert-danger" role="alert">@(loadError ?? "Unable to load your services.")</div>
+}
+else
+{
+    @if (overview.Account.AccountStatus == CustomerAccountStatus.ServiceHold)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Account on Service Hold:</strong> Scheduled appointments are suspended until your overdue balance is resolved.
+        </div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h2 class="h5 mb-0">Request Additional Service</h2>
+                </div>
+                <div class="card-body">
+                    @if (!string.IsNullOrEmpty(enrollmentSuccess))
+                    {
+                        <div class="alert alert-success" role="status">@enrollmentSuccess</div>
+                    }
+                    @if (!string.IsNullOrEmpty(enrollmentError))
+                    {
+                        <div class="alert alert-danger" role="alert">@enrollmentError</div>
+                    }
+
+                    @if (overview.Properties.Count == 0)
+                    {
+                        <p class="mb-0">
+                            Please <a href="/account">add a property</a> to your account before requesting additional services.
+                        </p>
+                    }
+                    else
+                    {
+                        <EditForm EditContext="enrollmentEditContext" OnValidSubmit="SubmitEnrollmentAsync">
+                            <DataAnnotationsValidator />
+
+                            <div class="mb-3">
+                                <label for="enrollProperty" class="form-label">Property</label>
+                                <InputSelect id="enrollProperty" class="form-select" @bind-Value="enrollmentModel.PropertyId">
+                                    @foreach (var prop in overview.Properties)
+                                    {
+                                        <option value="@prop.Id">@prop.StreetAddress (@prop.ZipCode)</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => enrollmentModel.PropertyId" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="enrollService" class="form-label">Service</label>
+                                <InputSelect id="enrollService" class="form-select" @bind-Value="enrollmentModel.ServiceCategory">
+                                    @foreach (var category in Enum.GetValues<ServiceCategory>())
+                                    {
+                                        <option value="@category">@ServiceLabel(category)</option>
+                                    }
+                                </InputSelect>
+                                @if (SelectedOffering is { } offering)
+                                {
+                                    <div class="form-text">
+                                        @offering.Description Starting at <strong>@offering.StandardBasePrice.ToString("C")</strong> @offering.PricingUnit.
+                                    </div>
+                                }
+                                <ValidationMessage For="() => enrollmentModel.ServiceCategory" />
+                            </div>
+
+                            @if (QuoteRequestService.RequiresSeasonalContract(enrollmentModel.ServiceCategory))
+                            {
+                                <div class="form-check mb-3">
+                                    <InputCheckbox id="enrollSeasonal" class="form-check-input" @bind-Value="enrollmentModel.AcceptsSeasonalContract" />
+                                    <label for="enrollSeasonal" class="form-check-label">
+                                        I understand @ServiceLabel(enrollmentModel.ServiceCategory).ToLowerInvariant() requires a recurring seasonal contract (one-time bookings are not available).
+                                    </label>
+                                    <div><ValidationMessage For="() => enrollmentModel.AcceptsSeasonalContract" /></div>
+                                </div>
+                            }
+
+                            @if (overview.Account.CustomerType == CustomerType.Commercial)
+                            {
+                                <div class="alert alert-info py-2 small">
+                                    Commercial pricing and scheduling are reviewed and confirmed by Office Administration.
+                                </div>
+                            }
+
+                            <div class="mb-3">
+                                <label for="enrollNotes" class="form-label">Service notes <span class="text-muted">(optional)</span></label>
+                                <InputTextArea id="enrollNotes" class="form-control" rows="2" @bind-Value="enrollmentModel.Notes" />
+                                <ValidationMessage For="() => enrollmentModel.Notes" />
+                            </div>
+
+                            <button type="submit" class="btn btn-primary" disabled="@submittingEnrollment">
+                                @(submittingEnrollment ? "Submitting..." : "Request Service Enrollment")
+                            </button>
+                        </EditForm>
+                    }
+                </div>
+            </div>
+
+            @if (overview.PendingEnrollmentRequests.Count > 0)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="h6 mb-0">Pending Service &amp; Quote Requests</h2>
+                    </div>
+                    <div class="list-group list-group-flush">
+                        @foreach (var req in overview.PendingEnrollmentRequests)
+                        {
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>@ServiceLabel(req.RequestedServiceCategory)</strong>
+                                    <span class="badge text-bg-secondary">@req.ReviewStatus</span>
+                                </div>
+                                <div class="small text-muted">
+                                    <code>@req.ReferenceNumber</code> &middot; @req.PropertyStreetAddress &middot; @ContractLabel(req.ContractType)
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h2 class="h5 mb-0">My Service Contracts</h2>
+                </div>
+                <div class="card-body">
+                    @if (overview.Contracts.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No active or historical service contracts yet.</p>
+                    }
+                    else
+                    {
+                        <div class="list-group">
+                            @foreach (var contract in overview.Contracts)
+                            {
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-start gap-2">
+                                        <div>
+                                            <h3 class="h6 mb-1">
+                                                @ServiceLabel(contract.ServiceCategory) &mdash; @contract.Property.StreetAddress
+                                                <span class="badge @ContractBadgeClass(contract.ContractStatus) ms-1">@contract.ContractStatus</span>
+                                            </h3>
+                                            <p class="mb-1 small">
+                                                <strong>Term:</strong> @ContractLabel(contract.SeasonalTerm)
+                                                @if (!string.IsNullOrWhiteSpace(contract.TermDescription))
+                                                {
+                                                    <span>(@contract.TermDescription)</span>
+                                                }
+                                                &middot; <strong>Approved Pricing:</strong> @contract.ApprovedPricing.ToString("C")
+                                            </p>
+                                            @if (contract.StartDate is not null || contract.EndDate is not null)
+                                            {
+                                                <p class="mb-0 small text-muted">
+                                                    Dates: @(contract.StartDate?.ToString("MMM d, yyyy") ?? "TBD") &ndash; @(contract.EndDate?.ToString("MMM d, yyyy") ?? "Ongoing")
+                                                </p>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h2 class="h5 mb-0">Upcoming Appointments</h2>
+                </div>
+                <div class="card-body">
+                    @if (overview.UpcomingAppointments.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No upcoming appointments scheduled.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Date &amp; Window</th>
+                                        <th>Property</th>
+                                        <th>Service</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var appt in overview.UpcomingAppointments)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <div>@appt.ScheduledDate.ToString("ddd, MMM d, yyyy")</div>
+                                                <small class="text-muted">@appt.WindowStart.ToString("h:mm tt") &ndash; @appt.WindowEnd.ToString("h:mm tt")</small>
+                                            </td>
+                                            <td>
+                                                <div>@appt.Property.StreetAddress</div>
+                                                @if (!string.IsNullOrWhiteSpace(appt.Property.SpecialInstructions))
+                                                {
+                                                    <small class="text-muted">@appt.Property.SpecialInstructions</small>
+                                                }
+                                            </td>
+                                            <td>@ServiceLabel(appt.ServiceContract.ServiceCategory)</td>
+                                            <td>
+                                                <span class="badge @AppointmentBadgeClass(appt.Status)">@appt.Status</span>
+                                                @if (appt.WeatherBufferFlag)
+                                                {
+                                                    <div class="small text-muted">Friday buffer: @appt.WeatherDelayReason</div>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="h5 mb-0">Past Appointments &amp; Completed Service Records</h2>
+                </div>
+                <div class="card-body">
+                    @if (overview.PastAppointments.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No past appointments or completed service records yet.</p>
+                    }
+                    else
+                    {
+                        <div class="list-group">
+                            @foreach (var appt in overview.PastAppointments)
+                            {
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <strong>@ServiceLabel(appt.ServiceContract.ServiceCategory) &mdash; @appt.Property.StreetAddress</strong>
+                                        <span class="badge @AppointmentBadgeClass(appt.Status)">@appt.Status</span>
+                                    </div>
+                                    <div class="small text-muted mb-1">
+                                        Scheduled: @appt.ScheduledDate.ToString("MMM d, yyyy") (@appt.WindowStart.ToString("h:mm tt") &ndash; @appt.WindowEnd.ToString("h:mm tt"))
+                                        @if (appt.CompletedAt is { } completedAt)
+                                        {
+                                            <span> &middot; Completed: @BusinessTime.FormatDateTime(completedAt) Central</span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(appt.CrewNotes))
+                                    {
+                                        <p class="mb-0 small"><strong>Crew Notes:</strong> @appt.CrewNotes</p>
+                                    }
+                                    else if (appt.Status == AppointmentStatus.Completed)
+                                    {
+                                        <p class="mb-0 small text-muted">No crew notes recorded.</p>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private int authenticatedCustomerId;
+    private bool loading = true;
+    private string? loadError;
+    private CustomerServicesOverview? overview;
+
+    private ServiceEnrollmentInput enrollmentModel = new();
+    private EditContext enrollmentEditContext = default!;
+    private ValidationMessageStore enrollmentMessages = default!;
+    private bool submittingEnrollment;
+    private string? enrollmentSuccess;
+    private string? enrollmentError;
+
+    private ServiceOffering? SelectedOffering =>
+        overview?.AvailableOfferings.FirstOrDefault(o => o.ServiceCategory == enrollmentModel.ServiceCategory);
+
+    protected override async Task OnInitializedAsync()
+    {
+        enrollmentEditContext = new EditContext(enrollmentModel);
+        enrollmentMessages = new ValidationMessageStore(enrollmentEditContext);
+        enrollmentEditContext.OnValidationRequested += HandleValidationRequested;
+        enrollmentEditContext.OnFieldChanged += HandleFieldChanged;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!int.TryParse(idClaim, out authenticatedCustomerId))
+        {
+            loadError = "Unable to verify your signed-in customer account.";
+            loading = false;
+            return;
+        }
+
+        await ReloadAsync();
+        loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        var result = await ServicesManager.GetOverviewAsync(authenticatedCustomerId);
+        if (!result.Success || result.Data is null)
+        {
+            loadError = result.Message;
+            overview = null;
+            return;
+        }
+
+        overview = result.Data;
+        if (overview.Properties.Count > 0 && overview.Properties.All(p => p.Id != enrollmentModel.PropertyId))
+        {
+            enrollmentModel.PropertyId = overview.Properties[0].Id;
+        }
+    }
+
+    private async Task SubmitEnrollmentAsync()
+    {
+        submittingEnrollment = true;
+        enrollmentSuccess = null;
+        enrollmentError = null;
+        try
+        {
+            var result = await ServicesManager.RequestAdditionalServiceAsync(authenticatedCustomerId, enrollmentModel);
+            if (result.Success)
+            {
+                enrollmentSuccess = result.Message;
+                enrollmentModel.Notes = null;
+                enrollmentModel.AcceptsSeasonalContract = false;
+                await ReloadAsync();
+                return;
+            }
+
+            enrollmentMessages.Clear();
+            foreach (var (field, message) in result.FieldErrors)
+            {
+                enrollmentMessages.Add(enrollmentEditContext.Field(field), message);
+            }
+            enrollmentEditContext.NotifyValidationStateChanged();
+            enrollmentError = result.Message;
+        }
+        finally
+        {
+            submittingEnrollment = false;
+        }
+    }
+
+    private static string ServiceLabel(ServiceCategory category) => category switch
+    {
+        ServiceCategory.SnowRemoval => "Snow Removal",
+        _ => category.ToString()
+    };
+
+    private static string ContractLabel(ContractTermType term) => term switch
+    {
+        ContractTermType.SeasonalRecurring => "Recurring Seasonal Contract",
+        ContractTermType.LandscapingProjectScope => "Approved Landscaping Scope",
+        _ => term.ToString()
+    };
+
+    private static string ContractBadgeClass(ServiceContractStatus status) => status switch
+    {
+        ServiceContractStatus.Active => "text-bg-success",
+        ServiceContractStatus.PendingApproval => "text-bg-warning",
+        ServiceContractStatus.OnHold => "text-bg-danger",
+        ServiceContractStatus.Cancelled => "text-bg-secondary",
+        _ => "text-bg-info"
+    };
+
+    private static string AppointmentBadgeClass(AppointmentStatus status) => status switch
+    {
+        AppointmentStatus.Completed => "text-bg-success",
+        AppointmentStatus.Scheduled => "text-bg-primary",
+        AppointmentStatus.InProgress => "text-bg-info",
+        AppointmentStatus.RescheduledFridayBuffer or AppointmentStatus.Delayed => "text-bg-warning",
+        AppointmentStatus.SuspendedServiceHold => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
+
+    private void HandleValidationRequested(object? sender, ValidationRequestedEventArgs e) => enrollmentMessages.Clear();
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs e) => enrollmentMessages.Clear(e.FieldIdentifier);
+
+    public void Dispose()
+    {
+        enrollmentEditContext.OnValidationRequested -= HandleValidationRequested;
+        enrollmentEditContext.OnFieldChanged -= HandleFieldChanged;
+    }
+}

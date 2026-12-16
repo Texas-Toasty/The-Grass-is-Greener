@@ -128,6 +128,65 @@ public static class CustomerPortalSeeder
                 await db.SaveChangesAsync(ct);
             }
         }
+
+        if (!await db.ServiceAppointments.AnyAsync(a => a.Status == AppointmentStatus.Scheduled, ct))
+        {
+            var residentialCustomer = await db.CustomerAccounts
+                .Include(c => c.Properties)
+                .FirstOrDefaultAsync(c => c.EmailAddress == "alex.johnson@example.com", ct);
+
+            var primaryProperty = residentialCustomer?.Properties.FirstOrDefault();
+            if (residentialCustomer is not null && primaryProperty is not null)
+            {
+                var todayCentral = DateOnly.FromDateTime(Services.BusinessTime.ToCentral(DateTimeOffset.UtcNow).DateTime);
+                var sameDayOrNextMonThu = NextRoutineBusinessDay(todayCentral);
+                var nextWeekMonThu = NextRoutineBusinessDay(sameDayOrNextMonThu.AddDays(5));
+
+                db.ServiceContracts.Add(new ServiceContract
+                {
+                    CustomerAccountId = residentialCustomer.Id,
+                    PropertyId = primaryProperty.Id,
+                    ServiceCategory = ServiceCategory.SnowRemoval,
+                    SeasonalTerm = ContractTermType.SeasonalRecurring,
+                    TermDescription = "Winter 2026-2027 Seasonal Snow Removal",
+                    ApprovedPricing = 40.00m,
+                    ContractStatus = ServiceContractStatus.Active,
+                    StartDate = new DateOnly(2026, 11, 1),
+                    EndDate = new DateOnly(2027, 4, 15),
+                    Appointments =
+                    [
+                        new ServiceAppointment
+                        {
+                            PropertyId = primaryProperty.Id,
+                            ScheduledDate = sameDayOrNextMonThu,
+                            WindowStart = new TimeOnly(15, 0),
+                            WindowEnd = new TimeOnly(16, 0),
+                            Status = AppointmentStatus.Scheduled
+                        },
+                        new ServiceAppointment
+                        {
+                            PropertyId = primaryProperty.Id,
+                            ScheduledDate = nextWeekMonThu,
+                            WindowStart = new TimeOnly(9, 0),
+                            WindowEnd = new TimeOnly(10, 0),
+                            Status = AppointmentStatus.Scheduled
+                        }
+                    ]
+                });
+
+                await db.SaveChangesAsync(ct);
+            }
+        }
+    }
+
+    private static DateOnly NextRoutineBusinessDay(DateOnly date)
+    {
+        var current = date;
+        while (current.DayOfWeek is DayOfWeek.Friday or DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            current = current.AddDays(1);
+        }
+        return current;
     }
 
     private static ApprovedServiceZipCode CreateZip(string zip, string city, string state) =>
