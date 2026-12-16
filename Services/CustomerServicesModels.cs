@@ -13,3 +13,15 @@ public sealed record CustomerServicesOverview(
     IReadOnlyList<ServiceAppointment> PastAppointments,
     IReadOnlyList<QuoteRequest> PendingEnrollmentRequests,
     IReadOnlyList<ServiceOffering> AvailableOfferings);
+
+/// <summary>
+/// Pre-confirmation summary indicating whether cancelling an appointment or contract incurs a fee (BR-05, UC-02, KAN-30).
+/// </summary>
+public sealed record CancellationPreview(
+    bool IsContract,
+    int TargetId,
+    string Summary,
+    bool RequiresCancellationFee,
+    decimal CancellationFeeAmount,
+    int CutoffHours,
+    string FeeExplanation);
