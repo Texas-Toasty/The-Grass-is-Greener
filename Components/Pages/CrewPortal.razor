@@ -1,0 +1,219 @@
+@page "/crew"
+@attribute [Authorize(Roles = "CrewMember,CrewLeader")]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@inject CrewOperationsService CrewOperations
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Crew Operations | The Grass is Greener</PageTitle>
+
+<h1>Crew Operations</h1>
+<p class="lead">Daily assignments, job progress, and operational reporting.</p>
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert @(isError ? "alert-danger" : "alert-success")" role="alert">@message</div>
+}
+@if (loading)
+{
+    <p>Loading assignments…</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+        <div>
+            <label class="form-label" for="workDate">Work date</label>
+            <InputDate id="workDate" class="form-control" @bind-Value="filterDate" />
+        </div>
+        <button class="btn btn-outline-primary" @onclick="LoadJobsAsync">Refresh</button>
+    </div>
+
+    @if (jobs.Count == 0)
+    {
+        <div class="alert alert-info">No assignments were found for this date.</div>
+    }
+    else
+    {
+        @foreach (var job in jobs)
+        {
+            <section class="card mb-3" @key="job.Id">
+                <div class="card-header d-flex flex-wrap justify-content-between gap-2">
+                    <strong>@job.Address, @job.ZipCode</strong>
+                    <span class="badge text-bg-secondary">@job.Status</span>
+                </div>
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <div><strong>Scheduled:</strong> @job.ScheduledDate.ToString("D")</div>
+                            <div><strong>Time:</strong> @job.WindowStart.ToString("h:mm tt") – @job.WindowEnd.ToString("h:mm tt")</div>
+                            <div><strong>Service:</strong> @job.ServiceType</div>
+                            @if (isLeader) { <div><strong>Assigned member:</strong> @(job.AssignedCrewMemberName ?? "Unassigned")</div> }
+                        </div>
+                        <div class="col-md-6">
+                            <div><strong>Property instructions:</strong></div>
+                            <p class="mb-1">@(string.IsNullOrWhiteSpace(job.Instructions) ? "No special instructions." : job.Instructions)</p>
+                        </div>
+                    </div>
+                    @if (job.AccountStatus == CustomerAccountStatus.ServiceHold || job.Status == AppointmentStatus.SuspendedServiceHold)
+                    {
+                        <div class="alert alert-warning mt-3 mb-0">Service Hold — this job is unavailable until Office Administration clears the hold.</div>
+                    }
+                    else if (job.AccountStatus != CustomerAccountStatus.ServiceHold)
+                    {
+                        <hr />
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label" for="status-@job.Id">Update status</label>
+                                <select id="status-@job.Id" class="form-select" value="@StatusFor(job.Id)" @onchange="e => SetStatus(job.Id, e)">
+                                    <option value="Scheduled">Scheduled</option>
+                                    <option value="InProgress">In Progress</option>
+                                    <option value="Completed">Completed</option>
+                                    <option value="Delayed">Delayed</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="notes-@job.Id">Completion / progress notes</label>
+                                <input id="notes-@job.Id" class="form-control" maxlength="2000" value="@NotesFor(job.Id)" @onchange="e => SetNotes(job.Id, e)" />
+                            </div>
+                            <div class="col-md-3">
+                                <button class="btn btn-primary w-100" @onclick="() => UpdateJobAsync(job.Id)">Save update</button>
+                            </div>
+                        </div>
+                        @if (job.CompletedAt.HasValue)
+                        {
+                            <p class="small text-muted mt-2 mb-0">Completed @job.CompletedAt.Value.ToLocalTime().ToString("g")</p>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(job.Notes))
+                        {
+                            <p class="mt-2 mb-0"><strong>Saved notes:</strong> @job.Notes</p>
+                        }
+                    }
+                    @if (isLeader)
+                    {
+                        <div class="mt-3 border-top pt-3">
+                            <label class="form-label" for="member-@job.Id">Assign within your crew</label>
+                            <div class="d-flex gap-2">
+                                <select id="member-@job.Id" class="form-select" @bind="assignmentMemberId">
+                                    <option value="0">Unassigned</option>
+                                    @foreach (var member in crewMembers) { <option value="@member.Id">@member.Name</option> }
+                                </select>
+                                <button class="btn btn-outline-primary" @onclick="() => AssignAsync(job.Id)">Assign</button>
+                            </div>
+                            <small class="text-muted">Transfers to another crew require Office Administrator authorization.</small>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    }
+
+    <section class="card mt-4">
+        <div class="card-header"><strong>Submit an Operational Report</strong></div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="reportCategory">Report type</label>
+                    <select id="reportCategory" class="form-select" @bind="reportCategory">
+                        <option value="EquipmentIssue">Equipment issue</option>
+                        <option value="PropertyDamage">Property damage</option>
+                        <option value="SafetyConcern">Safety incident / concern</option>
+                        @if (isLeader) { <option value="CrewMemberReport">Crew member performance</option> }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="reportJob">Related job (optional)</label>
+                    <select id="reportJob" class="form-select" @bind="reportAppointmentId">
+                        <option value="0">No related job</option>
+                        @foreach (var job in jobs) { <option value="@job.Id">@job.Address — @job.ScheduledDate</option> }
+                    </select>
+                </div>
+                @if (isLeader && reportCategory == CrewReportCategory.CrewMemberReport)
+                {
+                    <div class="col-md-4">
+                        <label class="form-label" for="subjectEmployee">Crew member</label>
+                        <select id="subjectEmployee" class="form-select" @bind="subjectEmployeeId">
+                            <option value="0">Select member</option>
+                            @foreach (var member in crewMembers) { <option value="@member.Id">@member.Name</option> }
+                        </select>
+                    </div>
+                }
+                <div class="col-12">
+                    <label class="form-label" for="reportDetails">Details</label>
+                    <InputTextArea id="reportDetails" class="form-control" @bind-Value="reportDetails" maxlength="2000" rows="4" />
+                </div>
+            </div>
+            <button class="btn btn-primary mt-3" @onclick="SubmitReportAsync">Submit to Office Administration</button>
+        </div>
+    </section>
+}
+
+@code {
+    private int employeeId;
+    private bool isLeader;
+    private bool loading = true;
+    private bool isError;
+    private string? message;
+    private DateTime filterDate = BusinessTime.ToCentral(DateTimeOffset.UtcNow).Date;
+    private List<CrewJobView> jobs = [];
+    private IReadOnlyList<CrewMemberOption> crewMembers = [];
+    private readonly Dictionary<int, string> statusById = new();
+    private readonly Dictionary<int, string> notesById = new();
+    private string StatusFor(int id) => statusById.TryGetValue(id, out var s) ? s : "Scheduled";
+    private void SetStatus(int id, ChangeEventArgs e) => statusById[id] = e.Value?.ToString() ?? "Scheduled";
+    private void SetNotes(int id, ChangeEventArgs e) => notesById[id] = e.Value?.ToString() ?? string.Empty;
+    private string NotesFor(int id) => notesById.TryGetValue(id, out var n) ? n : string.Empty;
+    private int assignmentMemberId;
+    private CrewReportCategory reportCategory = CrewReportCategory.EquipmentIssue;
+    private int reportAppointmentId;
+    private int subjectEmployeeId;
+    private string reportDetails = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = state.User;
+        _ = int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out employeeId);
+        isLeader = user.IsInRole(nameof(EmployeeRole.CrewLeader));
+        await LoadJobsAsync();
+        if (isLeader) crewMembers = await CrewOperations.GetLeaderCrewMembersAsync(employeeId);
+    }
+
+    private async Task LoadJobsAsync()
+    {
+        loading = true;
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        jobs = (await (isLeader
+            ? CrewOperations.GetLeaderJobsAsync(employeeId, DateOnly.FromDateTime(filterDate))
+            : CrewOperations.GetMemberJobsAsync(employeeId, DateOnly.FromDateTime(filterDate)))).ToList();
+        loading = false;
+    }
+
+    private async Task UpdateJobAsync(int id)
+    {
+        if (!Enum.TryParse<AppointmentStatus>(StatusFor(id), out var status)) return;
+        var result = await CrewOperations.UpdateJobAsync(employeeId, isLeader ? EmployeeRole.CrewLeader : EmployeeRole.CrewMember,
+            id, status, NotesFor(id));
+        SetMessage(result.Message, !result.Success);
+        if (result.Success) await LoadJobsAsync();
+    }
+
+    private async Task AssignAsync(int id)
+    {
+        var result = await CrewOperations.AssignMemberAsync(employeeId, id, assignmentMemberId == 0 ? null : assignmentMemberId);
+        SetMessage(result.Message, !result.Success);
+        if (result.Success) await LoadJobsAsync();
+    }
+
+    private async Task SubmitReportAsync()
+    {
+        var result = await CrewOperations.SubmitReportAsync(employeeId,
+            isLeader ? EmployeeRole.CrewLeader : EmployeeRole.CrewMember, reportCategory, reportDetails,
+            reportAppointmentId == 0 ? null : reportAppointmentId,
+            subjectEmployeeId == 0 ? null : subjectEmployeeId);
+        SetMessage(result.Message, !result.Success);
+        if (result.Success) { reportDetails = string.Empty; subjectEmployeeId = 0; }
+    }
+
+    private void SetMessage(string text, bool error) { message = text; isError = error; }
+}

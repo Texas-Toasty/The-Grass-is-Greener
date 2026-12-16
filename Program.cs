@@ -21,6 +21,7 @@ builder.Services.AddScoped<CustomerServicesManager>();
 builder.Services.AddScoped<ContactInquiryService>();
 builder.Services.AddScoped<AnonymousReviewService>();
 builder.Services.AddScoped<StaffAccountService>();
+builder.Services.AddScoped<CrewOperationsService>();
 builder.Services.AddScoped<QuoteReviewService>();
 builder.Services.AddScoped<INotificationService, OutboxNotificationService>();
 builder.Services.AddScoped<MasterScheduleService>();

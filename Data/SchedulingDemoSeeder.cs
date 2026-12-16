@@ -16,7 +16,8 @@ public static class SchedulingDemoSeeder
     {
         var crew1 = await EnsureCrewAsync(db, "Crew 1 - Fargo", "Fargo", Crew1LeaderEmail,
             [("Mia Thompson", "mia.thompson@grassisgreener.example"),
-             ("Eli Brooks", "eli.brooks@grassisgreener.example")], ct);
+             ("Eli Brooks", "eli.brooks@grassisgreener.example"),
+             ("Jamie Chen", "jamie.chen@grassisgreener.example")], ct);
 
         var dana = await GetOrCreateEmployeeAsync(db, "Dana Whitfield",
             "dana.whitfield@grassisgreener.example", EmployeeRole.CrewLeader, ct);
@@ -43,6 +44,14 @@ public static class SchedulingDemoSeeder
         await EnsureCustomerWithJobAsync(db, "Maple Ridge Condos", "manager@mapleridge.example", "701-555-0121",
             CustomerType.Commercial, PropertyType.Commercial, "4100 Maple Ridge Dr", "58104",
             routineDay, new TimeOnly(10, 0), new TimeOnly(12, 0), crew1.Id, ct);
+
+        // Jamie Chen (US-11 crew member demo account) takes Crew 1 jobs that have no member yet.
+        var jamie = await db.EmployeeAccounts.FirstAsync(e => e.EmailAddress == "jamie.chen@grassisgreener.example", ct);
+        var memberless = await db.ServiceAppointments
+            .Where(a => a.AssignedCrewId == crew1.Id && a.AssignedCrewMemberId == null && a.Status == AppointmentStatus.Scheduled)
+            .ToListAsync(ct);
+        foreach (var appointment in memberless)
+            appointment.AssignedCrewMemberId = jamie.Id;
 
         await db.SaveChangesAsync(ct);
 

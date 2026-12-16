@@ -9,7 +9,7 @@
 <PageTitle>Staff Sign In | The Grass is Greener</PageTitle>
 
 <h1>Staff Sign In</h1>
-<p class="lead">Sign in with your employee email address to open the Office Administrator console.</p>
+<p class="lead">Sign in with your employee email address to open the staff tools available to your role.</p>
 
 <div class="row">
     <div class="col-md-6">
@@ -38,8 +38,7 @@
                 <div class="card-header">Development Quick Sign-In</div>
                 <div class="card-body">
                     <p class="small text-muted">
-                        Choose a seeded employee. Only Office Administrators can open the quote queue; other roles
-                        are shown so you can test access denial.
+                        Choose a seeded employee to test the role-specific staff tools.
                     </p>
                     @foreach (var employee in demoEmployees)
                     {
@@ -109,7 +108,7 @@
         var defaultTarget = employee.Role switch
         {
             EmployeeRole.OfficeAdministrator => "/office/quotes",
-            EmployeeRole.CrewMember or EmployeeRole.CrewLeader => "/crew/concerns",
+            EmployeeRole.CrewLeader or EmployeeRole.CrewMember => "/crew",
             _ => "/"
         };
         var target = IsSafeLocalReturnUrl(ReturnUrl) ? ReturnUrl! : defaultTarget;

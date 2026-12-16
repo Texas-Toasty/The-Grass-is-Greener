@@ -60,11 +60,21 @@
                         <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather Alerts
                     </NavLink>
                 </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="office/crew">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Crew Reports &amp; Notifications
+                    </NavLink>
+                </div>
             </Authorized>
         </AuthorizeView>
 
         <AuthorizeView Roles="CrewMember,CrewLeader">
             <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="crew">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Crew Operations
+                    </NavLink>
+                </div>
                 <div class="nav-item px-3">
                     <NavLink class="nav-link" href="crew/concerns">
                         <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Schedule Concerns

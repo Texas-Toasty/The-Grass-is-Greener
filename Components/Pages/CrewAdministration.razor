@@ -1,0 +1,117 @@
+@page "/office/crew"
+@attribute [Authorize(Roles = "OfficeAdministrator")]
+@rendermode InteractiveServer
+@inject CrewOperationsService CrewOperations
+
+<PageTitle>Crew Reports & Notifications | The Grass is Greener</PageTitle>
+<h1>Crew Reports &amp; Notifications</h1>
+<p class="lead">Review operational reports submitted by field crews and inspect completed-service notification records.</p>
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert alert-info" role="status">@message</div>
+}
+
+<section class="mb-5">
+    <h2>Service Hold Accounts</h2>
+    <p class="text-muted">Only Office Administration can clear a hold and return suspended appointments to Scheduled.</p>
+    @if (holdAccounts.Count == 0)
+    {
+        <p class="text-muted">No accounts are currently on Service Hold.</p>
+    }
+    else
+    {
+        <div class="table-responsive"><table class="table table-striped"><thead><tr><th>Customer</th><th>Email</th><th>Suspended jobs</th><th></th></tr></thead><tbody>
+        @foreach (var account in holdAccounts)
+        {
+            <tr><td>@account.CustomerName</td><td>@account.EmailAddress</td><td>@account.HeldJobCount</td><td><button class="btn btn-sm btn-outline-success" @onclick="() => ClearHoldAsync(account.Id)">Clear hold</button></td></tr>
+        }
+        </tbody></table></div>
+    }
+</section>
+
+<section class="mb-5">
+    <h2>Operational Reports</h2>
+    @if (reports.Count == 0)
+    {
+        <p class="text-muted">No crew reports have been submitted.</p>
+    }
+    else
+    {
+        @foreach (var report in reports)
+        {
+            <article class="card mb-3" @key="report.Id">
+                <div class="card-header d-flex justify-content-between"><strong>@report.Category</strong><span class="badge text-bg-secondary">@report.ReviewStatus</span></div>
+                <div class="card-body">
+                    <p class="mb-1">@report.Details</p>
+                    <div class="small text-muted">Submitted by @report.SubmittedBy on @report.SubmittedAt.ToLocalTime().ToString("g")
+                        @if (!string.IsNullOrWhiteSpace(report.RelatedAddress)) { <span> · Related property: @report.RelatedAddress</span> }
+                        @if (!string.IsNullOrWhiteSpace(report.SubjectEmployee)) { <span> · Crew member: @report.SubjectEmployee</span> }
+                    </div>
+                </div>
+            </article>
+        }
+    }
+</section>
+
+<section>
+    <h2>Completed Services &amp; Customer Notifications</h2>
+    <p class="text-muted">Completion notices go through the notification outbox (see NotificationLogs). In development nothing is actually emailed; a real email/SMS gateway is still to be connected (SI-03). Use Resend if a notice failed.</p>
+    @if (completedJobs.Count == 0)
+    {
+        <p class="text-muted">No completed services found.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped align-middle">
+                <thead><tr><th>Property</th><th>Customer</th><th>Completed</th><th>Completion Notes</th><th>Notification</th></tr></thead>
+                <tbody>
+                    @foreach (var job in completedJobs)
+                    {
+                        <tr>
+                            <td>@job.Address</td><td>@job.CustomerName<br /><small class="text-muted">@job.CustomerEmail</small></td>
+                            <td>@job.CompletedAt?.ToLocalTime().ToString("g")</td><td>@job.Notes</td>
+                            <td><button class="btn btn-sm btn-outline-primary" @onclick="() => RetryAsync(job.Id)">Resend notice</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<CrewReportView> reports = [];
+    private IReadOnlyList<CompletedJobNoticeView> completedJobs = [];
+    private IReadOnlyList<ServiceHoldAccountView> holdAccounts = [];
+    private string? message;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        reports = await CrewOperations.GetReportsForOfficeAsync();
+        completedJobs = await CrewOperations.GetCompletedJobsForOfficeAsync();
+        holdAccounts = await CrewOperations.GetServiceHoldAccountsAsync();
+    }
+
+    private async Task ClearHoldAsync(int id)
+    {
+        var employeeId = StaffClaims.GetEmployeeId((await GetUserAsync()).User) ?? 0;
+        var result = await CrewOperations.ClearServiceHoldAsync(employeeId, id);
+        message = result.Message;
+        await RefreshAsync();
+    }
+
+    private async Task RetryAsync(int id)
+    {
+        var result = await CrewOperations.RetryCompletionNotificationAsync(StaffClaims.GetEmployeeId((await GetUserAsync()).User) ?? 0, id);
+        message = result.Message;
+        await RefreshAsync();
+    }
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+    private async Task<AuthenticationState> GetUserAsync() => AuthenticationStateTask is null
+        ? new AuthenticationState(new System.Security.Claims.ClaimsPrincipal())
+        : await AuthenticationStateTask;
+}
