@@ -26,6 +26,48 @@ else
         </div>
     }
 
+    @if (overview.Account.CancellationFeeFlag)
+    {
+        <div class="alert alert-warning" role="status">
+            <strong>Cancellation Fee Flagged:</strong> A same-day or last-minute cancellation fee is queued for your next invoice and will clear upon full payment.
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(cancellationSuccess))
+    {
+        <div class="alert alert-success" role="status">@cancellationSuccess</div>
+    }
+    @if (!string.IsNullOrEmpty(cancellationError))
+    {
+        <div class="alert alert-danger" role="alert">@cancellationError</div>
+    }
+
+    @if (pendingCancellation is not null)
+    {
+        <div class="card border-warning mb-4" role="dialog" aria-labelledby="cancelConfirmHeading">
+            <div class="card-header @(pendingCancellation.RequiresCancellationFee ? "bg-warning-subtle" : "bg-light")">
+                <h2 id="cancelConfirmHeading" class="h5 mb-0">
+                    @(pendingCancellation.RequiresCancellationFee ? "Last-Minute Cancellation Fee Warning" : "Confirm Cancellation")
+                </h2>
+            </div>
+            <div class="card-body">
+                <p class="mb-2"><strong>@pendingCancellation.Summary</strong></p>
+                <div class="alert @(pendingCancellation.RequiresCancellationFee ? "alert-warning" : "alert-info") mb-3">
+                    @pendingCancellation.FeeExplanation
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn @(pendingCancellation.RequiresCancellationFee ? "btn-warning" : "btn-danger")"
+                            disabled="@confirmingCancellation" @onclick="ConfirmCancellationAsync">
+                        @(confirmingCancellation ? "Cancelling..." : "Confirm Cancellation")
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@confirmingCancellation" @onclick="DismissCancellation">
+                        Keep Scheduled
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
     <div class="row g-4">
         <div class="col-lg-5">
             <div class="card mb-4">
@@ -174,6 +216,13 @@ else
                                                 </p>
                                             }
                                         </div>
+                                        @if (CanCancelContract(contract.ContractStatus))
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0"
+                                                    @onclick="@(() => InitiateContractCancellationAsync(contract.Id))">
+                                                Cancel Service
+                                            </button>
+                                        }
                                     </div>
                                 </div>
                             }
@@ -201,6 +250,7 @@ else
                                         <th>Property</th>
                                         <th>Service</th>
                                         <th>Status</th>
+                                        <th></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -224,6 +274,15 @@ else
                                                 @if (appt.WeatherBufferFlag)
                                                 {
                                                     <div class="small text-muted">Friday buffer: @appt.WeatherDelayReason</div>
+                                                }
+                                            </td>
+                                            <td class="text-end">
+                                                @if (CanCancelAppointment(appt.Status))
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                                            @onclick="@(() => InitiateAppointmentCancellationAsync(appt.Id))">
+                                                        Cancel
+                                                    </button>
                                                 }
                                             </td>
                                         </tr>
@@ -291,6 +350,11 @@ else
     private bool submittingEnrollment;
     private string? enrollmentSuccess;
     private string? enrollmentError;
+
+    private CancellationPreview? pendingCancellation;
+    private bool confirmingCancellation;
+    private string? cancellationSuccess;
+    private string? cancellationError;
 
     private ServiceOffering? SelectedOffering =>
         overview?.AvailableOfferings.FirstOrDefault(o => o.ServiceCategory == enrollmentModel.ServiceCategory);
@@ -362,6 +426,80 @@ else
             submittingEnrollment = false;
         }
     }
+
+    private async Task InitiateAppointmentCancellationAsync(int appointmentId)
+    {
+        cancellationSuccess = null;
+        cancellationError = null;
+        var previewResult = await ServicesManager.PreviewAppointmentCancellationAsync(authenticatedCustomerId, appointmentId);
+        if (!previewResult.Success || previewResult.Data is null)
+        {
+            cancellationError = previewResult.Message;
+            pendingCancellation = null;
+            return;
+        }
+
+        pendingCancellation = previewResult.Data;
+    }
+
+    private async Task InitiateContractCancellationAsync(int contractId)
+    {
+        cancellationSuccess = null;
+        cancellationError = null;
+        var previewResult = await ServicesManager.PreviewContractCancellationAsync(authenticatedCustomerId, contractId);
+        if (!previewResult.Success || previewResult.Data is null)
+        {
+            cancellationError = previewResult.Message;
+            pendingCancellation = null;
+            return;
+        }
+
+        pendingCancellation = previewResult.Data;
+    }
+
+    private async Task ConfirmCancellationAsync()
+    {
+        if (pendingCancellation is null)
+            return;
+
+        confirmingCancellation = true;
+        cancellationSuccess = null;
+        cancellationError = null;
+        try
+        {
+            var result = pendingCancellation.IsContract
+                ? await ServicesManager.ConfirmCancelContractAsync(authenticatedCustomerId, pendingCancellation.TargetId)
+                : await ServicesManager.ConfirmCancelAppointmentAsync(authenticatedCustomerId, pendingCancellation.TargetId);
+
+            if (result.Success)
+            {
+                cancellationSuccess = result.Message;
+                pendingCancellation = null;
+                await ReloadAsync();
+            }
+            else
+            {
+                cancellationError = result.Message;
+            }
+        }
+        finally
+        {
+            confirmingCancellation = false;
+        }
+    }
+
+    private void DismissCancellation() => pendingCancellation = null;
+
+    private static bool CanCancelAppointment(AppointmentStatus status) =>
+        status is AppointmentStatus.Scheduled
+            or AppointmentStatus.RescheduledFridayBuffer
+            or AppointmentStatus.Delayed
+            or AppointmentStatus.SuspendedServiceHold;
+
+    private static bool CanCancelContract(ServiceContractStatus status) =>
+        status is ServiceContractStatus.Active
+            or ServiceContractStatus.OnHold
+            or ServiceContractStatus.PendingApproval;
 
     private static string ServiceLabel(ServiceCategory category) => category switch
     {

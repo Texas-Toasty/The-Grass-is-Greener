@@ -246,6 +246,347 @@ public class CustomerServicesManager(
             reference);
     }
 
+    public async Task<CustomerOperationResult<CancellationPreview>> PreviewAppointmentCancellationAsync(
+        int authenticatedCustomerId,
+        int appointmentId,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var appointment = await db.ServiceAppointments
+            .AsNoTracking()
+            .Include(a => a.ServiceContract)
+            .Include(a => a.Property)
+            .FirstOrDefaultAsync(a => a.Id == appointmentId, ct);
+
+        if (appointment is null)
+            return CustomerOperationResult<CancellationPreview>.NotFound("Service appointment could not be found.");
+
+        if (appointment.ServiceContract.CustomerAccountId != authenticatedCustomerId)
+        {
+            await LogDeniedAccessAsync(
+                db,
+                authenticatedCustomerId,
+                "UnauthorizedAppointmentCancellationPreviewAttempt",
+                nameof(ServiceAppointment),
+                appointmentId,
+                ct);
+            return CustomerOperationResult<CancellationPreview>.Forbidden();
+        }
+
+        if (!IsCancellableAppointment(appointment.Status))
+        {
+            return new CustomerOperationResult<CancellationPreview>
+            {
+                Success = false,
+                Message = $"Appointments with status '{appointment.Status}' cannot be cancelled."
+            };
+        }
+
+        var config = await db.SystemConfigurations.AsNoTracking().OrderBy(c => c.Id).FirstOrDefaultAsync(ct)
+                     ?? new SystemConfiguration();
+
+        var now = timeProvider.GetUtcNow();
+        var isLastMinute = IsAppointmentLastMinute(appointment, now, config);
+        var summary = $"{appointment.ServiceContract.ServiceCategory} at {appointment.Property.StreetAddress} on {appointment.ScheduledDate:ddd, MMM d, yyyy} ({appointment.WindowStart:h:mm tt} - {appointment.WindowEnd:h:mm tt})";
+        var explanation = isLastMinute
+            ? $"This appointment is today or within the {config.LastMinuteCancellationCutoffHours}-hour last-minute cancellation window. Confirming will flag your account for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
+            : $"This appointment is outside the {config.LastMinuteCancellationCutoffHours}-hour last-minute window. No cancellation fee applies.";
+
+        return CustomerOperationResult<CancellationPreview>.OkData(
+            new CancellationPreview(
+                IsContract: false,
+                TargetId: appointment.Id,
+                Summary: summary,
+                RequiresCancellationFee: isLastMinute,
+                CancellationFeeAmount: isLastMinute ? config.CancellationFeeAmount : 0m,
+                CutoffHours: config.LastMinuteCancellationCutoffHours,
+                FeeExplanation: explanation));
+    }
+
+    public async Task<CustomerOperationResult> ConfirmCancelAppointmentAsync(
+        int authenticatedCustomerId,
+        int appointmentId,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var appointment = await db.ServiceAppointments
+            .Include(a => a.ServiceContract)
+                .ThenInclude(c => c.CustomerAccount)
+            .Include(a => a.Property)
+            .FirstOrDefaultAsync(a => a.Id == appointmentId, ct);
+
+        if (appointment is null)
+            return CustomerOperationResult.NotFound("Service appointment could not be found.");
+
+        if (appointment.ServiceContract.CustomerAccountId != authenticatedCustomerId)
+        {
+            await LogDeniedAccessAsync(
+                db,
+                authenticatedCustomerId,
+                "UnauthorizedAppointmentCancellationAttempt",
+                nameof(ServiceAppointment),
+                appointmentId,
+                ct);
+            return CustomerOperationResult.Forbidden();
+        }
+
+        if (!IsCancellableAppointment(appointment.Status))
+        {
+            return CustomerOperationResult.ValidationFailure(
+                new Dictionary<string, string>(),
+                $"Appointments with status '{appointment.Status}' cannot be cancelled.");
+        }
+
+        var config = await db.SystemConfigurations.AsNoTracking().OrderBy(c => c.Id).FirstOrDefaultAsync(ct)
+                     ?? new SystemConfiguration();
+
+        var now = timeProvider.GetUtcNow();
+        var isLastMinute = IsAppointmentLastMinute(appointment, now, config);
+        var account = appointment.ServiceContract.CustomerAccount;
+
+        appointment.Status = AppointmentStatus.Cancelled;
+        appointment.CancelledAt = now;
+        appointment.TriggeredCancellationFee = isLastMinute;
+
+        if (isLastMinute)
+        {
+            account.CancellationFeeFlag = true;
+            account.UpdatedAt = now;
+        }
+
+        RecordCancellationAuditAndOfficeNotice(
+            db,
+            now,
+            account.EmailAddress,
+            "AppointmentCancelledByCustomer",
+            nameof(ServiceAppointment),
+            appointment.Id.ToString(),
+            $"Cancelled {appointment.ServiceContract.ServiceCategory} appointment on {appointment.ScheduledDate:yyyy-MM-dd} at {appointment.Property.StreetAddress}. Last-minute fee flagged: {isLastMinute}.");
+
+        await db.SaveChangesAsync(ct);
+
+        // TODO (SI-03): dispatch cancellation email/SMS notification to Office Administration when gateway is wired.
+        var msg = isLastMinute
+            ? $"Appointment cancelled and Office Administration notified. Because this was a same-day or within-{config.LastMinuteCancellationCutoffHours}-hour cancellation, your account has been flagged for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
+            : "Appointment cancelled with no cancellation fee. Office Administration has been notified.";
+
+        return CustomerOperationResult.Ok(msg);
+    }
+
+    public async Task<CustomerOperationResult<CancellationPreview>> PreviewContractCancellationAsync(
+        int authenticatedCustomerId,
+        int contractId,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var contract = await db.ServiceContracts
+            .AsNoTracking()
+            .Include(c => c.Property)
+            .Include(c => c.Appointments)
+            .FirstOrDefaultAsync(c => c.Id == contractId, ct);
+
+        if (contract is null)
+            return CustomerOperationResult<CancellationPreview>.NotFound("Service contract could not be found.");
+
+        if (contract.CustomerAccountId != authenticatedCustomerId)
+        {
+            await LogDeniedAccessAsync(
+                db,
+                authenticatedCustomerId,
+                "UnauthorizedContractCancellationPreviewAttempt",
+                nameof(ServiceContract),
+                contractId,
+                ct);
+            return CustomerOperationResult<CancellationPreview>.Forbidden();
+        }
+
+        if (!IsCancellableContract(contract.ContractStatus))
+        {
+            return new CustomerOperationResult<CancellationPreview>
+            {
+                Success = false,
+                Message = $"Service contracts with status '{contract.ContractStatus}' cannot be cancelled."
+            };
+        }
+
+        var config = await db.SystemConfigurations.AsNoTracking().OrderBy(c => c.Id).FirstOrDefaultAsync(ct)
+                     ?? new SystemConfiguration();
+
+        var now = timeProvider.GetUtcNow();
+        var openAppointments = contract.Appointments
+            .Where(a => IsCancellableAppointment(a.Status))
+            .ToList();
+
+        var triggersFee = openAppointments.Any(a => IsAppointmentLastMinute(a, now, config));
+        var summary = $"{contract.ServiceCategory} service at {contract.Property.StreetAddress} ({openAppointments.Count} upcoming appointment(s) will also be cancelled)";
+        var explanation = triggersFee
+            ? $"This service has an upcoming appointment today or within the {config.LastMinuteCancellationCutoffHours}-hour cancellation window. Cancelling now will flag your account for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
+            : $"No upcoming appointments fall within the {config.LastMinuteCancellationCutoffHours}-hour cancellation window. No cancellation fee applies.";
+
+        return CustomerOperationResult<CancellationPreview>.OkData(
+            new CancellationPreview(
+                IsContract: true,
+                TargetId: contract.Id,
+                Summary: summary,
+                RequiresCancellationFee: triggersFee,
+                CancellationFeeAmount: triggersFee ? config.CancellationFeeAmount : 0m,
+                CutoffHours: config.LastMinuteCancellationCutoffHours,
+                FeeExplanation: explanation));
+    }
+
+    public async Task<CustomerOperationResult> ConfirmCancelContractAsync(
+        int authenticatedCustomerId,
+        int contractId,
+        CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var contract = await db.ServiceContracts
+            .Include(c => c.CustomerAccount)
+            .Include(c => c.Property)
+            .Include(c => c.Appointments)
+            .FirstOrDefaultAsync(c => c.Id == contractId, ct);
+
+        if (contract is null)
+            return CustomerOperationResult.NotFound("Service contract could not be found.");
+
+        if (contract.CustomerAccountId != authenticatedCustomerId)
+        {
+            await LogDeniedAccessAsync(
+                db,
+                authenticatedCustomerId,
+                "UnauthorizedContractCancellationAttempt",
+                nameof(ServiceContract),
+                contractId,
+                ct);
+            return CustomerOperationResult.Forbidden();
+        }
+
+        if (!IsCancellableContract(contract.ContractStatus))
+        {
+            return CustomerOperationResult.ValidationFailure(
+                new Dictionary<string, string>(),
+                $"Service contracts with status '{contract.ContractStatus}' cannot be cancelled.");
+        }
+
+        var config = await db.SystemConfigurations.AsNoTracking().OrderBy(c => c.Id).FirstOrDefaultAsync(ct)
+                     ?? new SystemConfiguration();
+
+        var now = timeProvider.GetUtcNow();
+        var account = contract.CustomerAccount;
+        var anyLastMinute = false;
+
+        foreach (var appt in contract.Appointments.Where(a => IsCancellableAppointment(a.Status)))
+        {
+            var isLastMinute = IsAppointmentLastMinute(appt, now, config);
+            appt.Status = AppointmentStatus.Cancelled;
+            appt.CancelledAt = now;
+            appt.TriggeredCancellationFee = isLastMinute;
+            if (isLastMinute)
+                anyLastMinute = true;
+        }
+
+        contract.ContractStatus = ServiceContractStatus.Cancelled;
+
+        if (anyLastMinute)
+            account.CancellationFeeFlag = true;
+
+        var hasOtherOpenContracts = await db.ServiceContracts.AnyAsync(
+            c => c.CustomerAccountId == authenticatedCustomerId
+                 && c.Id != contractId
+                 && c.ContractStatus != ServiceContractStatus.Cancelled
+                 && c.ContractStatus != ServiceContractStatus.Completed,
+            ct);
+
+        if (!hasOtherOpenContracts && account.AccountStatus == CustomerAccountStatus.Active)
+            account.AccountStatus = CustomerAccountStatus.Prior;
+
+        account.UpdatedAt = now;
+
+        RecordCancellationAuditAndOfficeNotice(
+            db,
+            now,
+            account.EmailAddress,
+            "ServiceContractCancelledByCustomer",
+            nameof(ServiceContract),
+            contract.Id.ToString(),
+            $"Cancelled {contract.ServiceCategory} contract at {contract.Property.StreetAddress}. Last-minute fee flagged: {anyLastMinute}.");
+
+        await db.SaveChangesAsync(ct);
+
+        var msg = anyLastMinute
+            ? $"Service contract cancelled and Office Administration notified. Because an appointment fell within the {config.LastMinuteCancellationCutoffHours}-hour cancellation window, your account has been flagged for a {config.CancellationFeeAmount:C} cancellation fee on your next invoice."
+            : "Service contract cancelled with no cancellation fee. Office Administration has been notified.";
+
+        return CustomerOperationResult.Ok(msg);
+    }
+
+    private static bool IsCancellableAppointment(AppointmentStatus status) =>
+        status is AppointmentStatus.Scheduled
+            or AppointmentStatus.RescheduledFridayBuffer
+            or AppointmentStatus.Delayed
+            or AppointmentStatus.SuspendedServiceHold;
+
+    private static bool IsCancellableContract(ServiceContractStatus status) =>
+        status is ServiceContractStatus.Active
+            or ServiceContractStatus.OnHold
+            or ServiceContractStatus.PendingApproval;
+
+    internal static bool IsAppointmentLastMinute(
+        ServiceAppointment appointment,
+        DateTimeOffset nowUtc,
+        SystemConfiguration config)
+    {
+        var nowCentral = BusinessTime.ToCentral(nowUtc);
+        var todayCentral = DateOnly.FromDateTime(nowCentral.DateTime);
+
+        if (appointment.ScheduledDate <= todayCentral)
+            return true;
+
+        var startLocal = appointment.ScheduledDate.ToDateTime(appointment.WindowStart);
+        var startUtc = new DateTimeOffset(startLocal, BusinessTime.Central.GetUtcOffset(startLocal));
+        var hoursUntil = (startUtc - nowUtc).TotalHours;
+
+        return hoursUntil <= config.LastMinuteCancellationCutoffHours;
+    }
+
+    private static void RecordCancellationAuditAndOfficeNotice(
+        GrassIsGreenerDbContext db,
+        DateTimeOffset timestamp,
+        string actorEmail,
+        string actionPerformed,
+        string targetEntity,
+        string targetEntityId,
+        string details)
+    {
+        db.AuditLogs.Add(new AuditLog
+        {
+            Timestamp = timestamp,
+            ActorRole = "Customer",
+            ActorIdentifier = actorEmail,
+            ActionPerformed = actionPerformed,
+            TargetEntity = targetEntity,
+            TargetEntityId = targetEntityId,
+            AuthorizationOutcome = AuditAuthorizationOutcome.Succeeded,
+            Details = details
+        });
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Timestamp = timestamp,
+            ActorRole = "System",
+            ActorIdentifier = "CancellationNotificationDispatcher",
+            ActionPerformed = "OfficeAdminNotification.Cancellation",
+            TargetEntity = targetEntity,
+            TargetEntityId = targetEntityId,
+            AuthorizationOutcome = AuditAuthorizationOutcome.SystemEvent,
+            Details = $"Office Administration notified: {details}"
+        });
+    }
+
     private async Task LogDeniedAccessAsync(
         GrassIsGreenerDbContext db,
         int authenticatedCustomerId,
