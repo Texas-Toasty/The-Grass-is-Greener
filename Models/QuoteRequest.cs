@@ -89,6 +89,35 @@ public class QuoteRequest
     public DateTimeOffset? ReviewedAt { get; set; }
 
     /// <summary>
+    /// Price quoted to the customer when the Office Administrator approves the request (FR-03.4, UC-03).
+    /// Becomes the contract's approved pricing on activation.
+    /// </summary>
+    [Precision(18, 2)]
+    public decimal? QuotedPrice { get; set; }
+
+    /// <summary>
+    /// Internal Office Administrator notes: approval remarks or the reason a request was declined.
+    /// </summary>
+    [MaxLength(2000)]
+    public string? ReviewNotes { get; set; }
+
+    /// <summary>
+    /// When an Office Administrator approved commercial pricing and scheduling (FR-02.2, UC-01 4a).
+    /// </summary>
+    public DateTimeOffset? CommercialApprovedAt { get; set; }
+
+    /// <summary>
+    /// When the customer accepted the approved quote, triggering service contract activation (UC-03).
+    /// </summary>
+    public DateTimeOffset? CustomerAcceptedAt { get; set; }
+
+    /// <summary>
+    /// Record of each customer follow-up made by office staff (BR-06).
+    /// </summary>
+    [InverseProperty(nameof(QuoteContactLog.QuoteRequest))]
+    public ICollection<QuoteContactLog> ContactLogs { get; set; } = new List<QuoteContactLog>();
+
+    /// <summary>
     /// Optional 1-to-1 link to the ServiceContract created if this quote is approved and converted (Section 3.8).
     /// </summary>
     [InverseProperty(nameof(ServiceContract.OriginatingQuoteRequest))]

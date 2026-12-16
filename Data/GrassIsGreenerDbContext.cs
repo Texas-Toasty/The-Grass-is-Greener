@@ -17,6 +17,7 @@ public class GrassIsGreenerDbContext : DbContext
     public DbSet<CustomerAccount> CustomerAccounts => Set<CustomerAccount>();
     public DbSet<Property> Properties => Set<Property>();
     public DbSet<QuoteRequest> QuoteRequests => Set<QuoteRequest>();
+    public DbSet<QuoteContactLog> QuoteContactLogs => Set<QuoteContactLog>();
     public DbSet<ServiceContract> ServiceContracts => Set<ServiceContract>();
     public DbSet<ServiceAppointment> ServiceAppointments => Set<ServiceAppointment>();
     public DbSet<Crew> Crews => Set<Crew>();

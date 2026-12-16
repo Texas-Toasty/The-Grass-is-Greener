@@ -1,0 +1,35 @@
+@inject NavigationManager Navigation
+
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <div class="alert alert-danger" role="alert">
+        <h1 class="h4">Access denied</h1>
+        <p class="mb-0">
+            You are signed in, but your account does not have permission to view this page.
+            <a href="/" class="alert-link">Return home</a>.
+        </p>
+    </div>
+}
+else if (!IsStaffPath)
+{
+    <RedirectToCustomerLogin />
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ClaimsPrincipal User { get; set; } = default!;
+
+    private bool IsStaffPath =>
+        ("/" + Navigation.ToBaseRelativePath(Navigation.Uri))
+            .StartsWith("/office", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        // Signed-out visitors to staff pages go to the staff sign-in; everyone else keeps the customer flow.
+        if (User.Identity?.IsAuthenticated == true || !IsStaffPath)
+            return;
+
+        var returnUrl = Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.NavigateTo($"/staff/login?returnUrl={returnUrl}", replace: true);
+    }
+}

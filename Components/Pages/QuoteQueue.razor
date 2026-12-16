@@ -1,0 +1,140 @@
+@page "/office/quotes"
+@attribute [Authorize(Roles = nameof(EmployeeRole.OfficeAdministrator))]
+@rendermode InteractiveServer
+@inject QuoteReviewService ReviewService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject TimeProvider Clock
+
+<PageTitle>Quote Queue | The Grass is Greener</PageTitle>
+
+<h1>Quote Request Queue</h1>
+<p class="lead">
+    Requests submitted during business hours must be reviewed and the customer contacted by the end of the same business day.
+</p>
+
+@if (errorMessage is not null)
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+else if (view is null)
+{
+    <p><em>Loading quote requests...</em></p>
+}
+else
+{
+    if (view.Counts.OpenOverdue > 0)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>@view.Counts.OpenOverdue</strong> request@(view.Counts.OpenOverdue == 1 ? " is" : "s are")
+            past the same-day response deadline. Contact @(view.Counts.OpenOverdue == 1 ? "that customer" : "those customers") as soon as possible.
+        </div>
+    }
+
+    <ul class="nav nav-pills mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(filter == QuoteQueueFilter.Open ? "active" : "")" @onclick="() => SetFilterAsync(QuoteQueueFilter.Open)">
+                Needs review <span class="badge text-bg-light">@view.Counts.Open</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(filter == QuoteQueueFilter.AwaitingCustomer ? "active" : "")" @onclick="() => SetFilterAsync(QuoteQueueFilter.AwaitingCustomer)">
+                Awaiting customer <span class="badge text-bg-light">@view.Counts.AwaitingCustomer</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(filter == QuoteQueueFilter.Converted ? "active" : "")" @onclick="() => SetFilterAsync(QuoteQueueFilter.Converted)">
+                Converted <span class="badge text-bg-light">@view.Counts.Converted</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(filter == QuoteQueueFilter.Declined ? "active" : "")" @onclick="() => SetFilterAsync(QuoteQueueFilter.Declined)">
+                Declined <span class="badge text-bg-light">@view.Counts.Declined</span>
+            </button>
+        </li>
+    </ul>
+
+    if (view.Items.Count == 0)
+    {
+        <div class="alert alert-info">No quote requests in this view.</div>
+    }
+    else
+    {
+        var now = Clock.GetUtcNow();
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th>Reference</th>
+                        <th>Requester</th>
+                        <th>Service</th>
+                        <th>Property</th>
+                        <th>Submitted (CT)</th>
+                        <th>Response deadline</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in view.Items)
+                    {
+                        var sla = QuoteDisplay.SlaBadge(item.SlaStatus, item.SlaDeadline, now);
+                        var rowClass = item.IsSameDayPending
+                            ? (now > item.SlaDeadline ? "table-danger" : "table-warning")
+                            : "";
+                        <tr class="@rowClass">
+                            <td class="text-nowrap">@item.ReferenceNumber</td>
+                            <td>@item.RequesterName</td>
+                            <td>@QuoteDisplay.ServiceLabel(item.ServiceCategory)</td>
+                            <td>
+                                @item.PropertyType
+                                @if (item.RequiresCommercialApproval)
+                                {
+                                    <span class="badge text-bg-dark ms-1" title="Commercial pricing and scheduling need your approval">Approval needed</span>
+                                }
+                                <div class="small text-muted">@item.ZipCode</div>
+                            </td>
+                            <td class="text-nowrap">@BusinessTime.FormatDateTime(item.SubmittedAt)</td>
+                            <td><span class="badge @sla.Css">@sla.Text</span></td>
+                            <td><span class="badge @QuoteDisplay.StatusCss(item.ReviewStatus, item.HasContract)">@QuoteDisplay.StatusLabel(item.ReviewStatus, item.HasContract)</span></td>
+                            <td class="text-end"><a class="btn btn-sm btn-primary" href="/office/quotes/@item.Id">Review</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private QuoteQueueView? view;
+    private QuoteQueueFilter filter = QuoteQueueFilter.Open;
+    private string? errorMessage;
+    private int employeeId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        employeeId = StaffClaims.GetEmployeeId(state.User) ?? 0;
+        await LoadAsync();
+    }
+
+    private async Task SetFilterAsync(QuoteQueueFilter newFilter)
+    {
+        filter = newFilter;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await ReviewService.GetQueueAsync(employeeId, filter);
+        if (result.Success)
+        {
+            view = result.Data;
+            errorMessage = null;
+        }
+        else
+        {
+            errorMessage = result.Message;
+        }
+    }
+}

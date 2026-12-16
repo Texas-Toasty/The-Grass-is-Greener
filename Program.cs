@@ -19,6 +19,8 @@ builder.Services.AddScoped<QuoteRequestService>();
 builder.Services.AddScoped<CustomerAccountService>();
 builder.Services.AddScoped<ContactInquiryService>();
 builder.Services.AddScoped<AnonymousReviewService>();
+builder.Services.AddScoped<StaffAccountService>();
+builder.Services.AddScoped<QuoteReviewService>();
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -46,6 +48,7 @@ if (app.Environment.IsDevelopment())
     await db.Database.MigrateAsync();
     await DbSeeder.SeedAsync(db);
     await CustomerPortalSeeder.SeedAsync(db);
+    await StaffPortalSeeder.SeedAsync(db);
 }
 
 // Configure the HTTP request pipeline.

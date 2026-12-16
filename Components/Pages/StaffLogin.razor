@@ -1,0 +1,127 @@
+@page "/staff/login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject StaffAccountService StaffAccounts
+@inject IWebHostEnvironment HostEnvironment
+@inject NavigationManager Navigation
+
+<PageTitle>Staff Sign In | The Grass is Greener</PageTitle>
+
+<h1>Staff Sign In</h1>
+<p class="lead">Sign in with your employee email address to open the Office Administrator console.</p>
+
+<div class="row">
+    <div class="col-md-6">
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+
+        <EditForm Model="Input" FormName="StaffLoginForm" OnValidSubmit="SignInAsync" method="post">
+            <DataAnnotationsValidator />
+
+            <div class="mb-3">
+                <label for="staffEmail" class="form-label">Employee Email Address</label>
+                <InputText id="staffEmail" type="email" class="form-control" @bind-Value="Input!.EmailAddress" autocomplete="email" />
+                <ValidationMessage For="() => Input!.EmailAddress" />
+            </div>
+
+            <button type="submit" class="btn btn-primary">Sign In</button>
+        </EditForm>
+    </div>
+
+    @if (HostEnvironment.IsDevelopment() && demoEmployees.Count > 0)
+    {
+        <div class="col-md-6 mt-4 mt-md-0">
+            <div class="card">
+                <div class="card-header">Development Quick Sign-In</div>
+                <div class="card-body">
+                    <p class="small text-muted">
+                        Choose a seeded employee. Only Office Administrators can open the quote queue; other roles
+                        are shown so you can test access denial.
+                    </p>
+                    @foreach (var employee in demoEmployees)
+                    {
+                        <form method="post" @formname="@($"StaffDemoSignIn_{employee.Id}")" @onsubmit="@(() => SignInByEmailAsync(employee.EmailAddress))" class="mb-2">
+                            <AntiforgeryToken />
+                            <button type="submit" class="btn btn-outline-secondary w-100 text-start">
+                                <strong>@employee.FullName</strong>
+                                <span class="badge text-bg-light ms-1">@employee.Role</span>
+                                <div class="small text-muted">@employee.EmailAddress</div>
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromForm(FormName = "StaffLoginForm")]
+    private LoginInput? Input { get; set; }
+
+    private IReadOnlyList<EmployeeAccount> demoEmployees = [];
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        if (HostEnvironment.IsDevelopment())
+        {
+            demoEmployees = await StaffAccounts.GetDemoEmployeesAsync();
+        }
+    }
+
+    private Task SignInAsync() => SignInByEmailAsync(Input?.EmailAddress ?? string.Empty);
+
+    private async Task SignInByEmailAsync(string email)
+    {
+        if (HttpContext is null)
+            return;
+
+        var employee = await StaffAccounts.GetActiveEmployeeByEmailAsync(email);
+        if (employee is null)
+        {
+            errorMessage = "No active employee account was found for that email address.";
+            return;
+        }
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, employee.Id.ToString()),
+            new(ClaimTypes.Name, employee.FullName),
+            new(ClaimTypes.Email, employee.EmailAddress),
+            new(ClaimTypes.Role, employee.Role.ToString())
+        };
+
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+
+        var defaultTarget = employee.Role == EmployeeRole.OfficeAdministrator ? "/office/quotes" : "/";
+        var target = IsSafeLocalReturnUrl(ReturnUrl) ? ReturnUrl! : defaultTarget;
+        Navigation.NavigateTo(target, forceLoad: true);
+    }
+
+    private static bool IsSafeLocalReturnUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && url.StartsWith('/')
+        && !url.StartsWith("//", StringComparison.Ordinal)
+        && !url.StartsWith("/\\", StringComparison.Ordinal)
+        && Uri.IsWellFormedUriString(url, UriKind.Relative);
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Please enter your email address.")]
+        [EmailAddress(ErrorMessage = "Please enter a valid email address.")]
+        public string EmailAddress { get; set; } = string.Empty;
+    }
+}

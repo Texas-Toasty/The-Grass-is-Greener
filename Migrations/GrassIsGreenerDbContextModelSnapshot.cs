@@ -561,6 +561,40 @@ namespace TheGrassIsGreener.Migrations
                     b.ToTable("Properties");
                 });
 
+            modelBuilder.Entity("TheGrassIsGreener.Models.QuoteContactLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("ContactedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("ContactedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("QuoteRequestId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactedByEmployeeId");
+
+                    b.HasIndex("QuoteRequestId", "ContactedAt");
+
+                    b.ToTable("QuoteContactLogs");
+                });
+
             modelBuilder.Entity("TheGrassIsGreener.Models.QuoteRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -572,8 +606,14 @@ namespace TheGrassIsGreener.Migrations
                     b.Property<DateTimeOffset?>("BusinessDaySlaDeadline")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("CommercialApprovedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("ContractType")
                         .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("CustomerAcceptedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("EmailAddress")
                         .IsRequired()
@@ -602,6 +642,10 @@ namespace TheGrassIsGreener.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
 
+                    b.Property<decimal?>("QuotedPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("ReferenceNumber")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -617,6 +661,10 @@ namespace TheGrassIsGreener.Migrations
 
                     b.Property<bool>("RequiresCommercialApproval")
                         .HasColumnType("bit");
+
+                    b.Property<string>("ReviewNotes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<int>("ReviewStatus")
                         .HasColumnType("int");
@@ -1014,6 +1062,25 @@ namespace TheGrassIsGreener.Migrations
                     b.Navigation("CustomerAccount");
                 });
 
+            modelBuilder.Entity("TheGrassIsGreener.Models.QuoteContactLog", b =>
+                {
+                    b.HasOne("TheGrassIsGreener.Models.EmployeeAccount", "ContactedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("ContactedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TheGrassIsGreener.Models.QuoteRequest", "QuoteRequest")
+                        .WithMany("ContactLogs")
+                        .HasForeignKey("QuoteRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ContactedByEmployee");
+
+                    b.Navigation("QuoteRequest");
+                });
+
             modelBuilder.Entity("TheGrassIsGreener.Models.QuoteRequest", b =>
                 {
                     b.HasOne("TheGrassIsGreener.Models.EmployeeAccount", "ReviewedByEmployee")
@@ -1147,6 +1214,8 @@ namespace TheGrassIsGreener.Migrations
 
             modelBuilder.Entity("TheGrassIsGreener.Models.QuoteRequest", b =>
                 {
+                    b.Navigation("ContactLogs");
+
                     b.Navigation("ConvertedServiceContract");
                 });
 
