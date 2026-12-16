@@ -38,7 +38,7 @@ else
             <div class="row">
                 <div class="col-md-3 mb-3">
                     <label class="form-label" for="alertDate">Affected date</label>
-                    <input id="alertDate" type="date" class="form-control" @bind="form.AffectedDate" @bind:format="yyyy-MM-dd" @bind:after="ClearPreview" />
+                    <input id="alertDate" type="date" class="form-control" value="@FormInput.DateText(form.AffectedDate)" @onchange="OnAlertDateChanged" />
                     <div class="text-danger small">@Err(nameof(WeatherAlertInput.AffectedDate))</div>
                 </div>
                 <div class="col-md-4 mb-3">
@@ -271,6 +271,12 @@ else
     };
 
     private void UseTemplate(string text) => form.Message = text;
+
+    private void OnAlertDateChanged(ChangeEventArgs e)
+    {
+        form.AffectedDate = FormInput.ParseDate(e.Value, form.AffectedDate);
+        ClearPreview();
+    }
 
     // Changing the date, zone or audience makes the previewed recipient list stale.
     private void ClearPreview()

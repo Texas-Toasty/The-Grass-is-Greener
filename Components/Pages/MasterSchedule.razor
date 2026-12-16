@@ -58,12 +58,12 @@ else
                     <div class="row">
                         <div class="col-md-3 mb-3">
                             <label class="form-label" for="wStart">Start time</label>
-                            <input id="wStart" type="time" class="form-control" @bind="weatherForm.WindowStart" @bind:format="HH:mm" />
+                            <input id="wStart" type="time" class="form-control" value="@FormInput.TimeText(weatherForm.WindowStart)" @onchange="e => weatherForm.WindowStart = FormInput.ParseTime(e.Value, weatherForm.WindowStart)" />
                             <div class="text-danger small">@Err(nameof(WeatherMoveInput.WindowStart))</div>
                         </div>
                         <div class="col-md-3 mb-3">
                             <label class="form-label" for="wEnd">End time</label>
-                            <input id="wEnd" type="time" class="form-control" @bind="weatherForm.WindowEnd" @bind:format="HH:mm" />
+                            <input id="wEnd" type="time" class="form-control" value="@FormInput.TimeText(weatherForm.WindowEnd)" @onchange="e => weatherForm.WindowEnd = FormInput.ParseTime(e.Value, weatherForm.WindowEnd)" />
                             <div class="text-danger small">@Err(nameof(WeatherMoveInput.WindowEnd))</div>
                         </div>
                         <div class="col-md-6 mb-3">
@@ -94,17 +94,17 @@ else
                         }
                         <div class="col-md-3 mb-3">
                             <label class="form-label" for="date">Date</label>
-                            <input id="date" type="date" class="form-control" @bind="form.Date" @bind:format="yyyy-MM-dd" />
+                            <input id="date" type="date" class="form-control" value="@FormInput.DateText(form.Date)" @onchange="e => form.Date = FormInput.ParseDate(e.Value, form.Date)" />
                             <div class="text-danger small">@Err(nameof(AppointmentInput.Date))</div>
                         </div>
                         <div class="col-md-2 mb-3">
                             <label class="form-label" for="start">Start</label>
-                            <input id="start" type="time" class="form-control" @bind="form.WindowStart" @bind:format="HH:mm" />
+                            <input id="start" type="time" class="form-control" value="@FormInput.TimeText(form.WindowStart)" @onchange="e => form.WindowStart = FormInput.ParseTime(e.Value, form.WindowStart)" />
                             <div class="text-danger small">@Err(nameof(AppointmentInput.WindowStart))</div>
                         </div>
                         <div class="col-md-2 mb-3">
                             <label class="form-label" for="end">End</label>
-                            <input id="end" type="time" class="form-control" @bind="form.WindowEnd" @bind:format="HH:mm" />
+                            <input id="end" type="time" class="form-control" value="@FormInput.TimeText(form.WindowEnd)" @onchange="e => form.WindowEnd = FormInput.ParseTime(e.Value, form.WindowEnd)" />
                             <div class="text-danger small">@Err(nameof(AppointmentInput.WindowEnd))</div>
                         </div>
                         <div class="col-md-3 mb-3">

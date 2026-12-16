@@ -52,7 +52,7 @@ else
             </div>
             <div class="mb-3 col-md-4 px-0">
                 <label class="form-label" for="proposed">Suggested new date <span class="text-muted">(optional)</span></label>
-                <input id="proposed" type="date" class="form-control" @bind="form.ProposedDate" @bind:format="yyyy-MM-dd" />
+                <input id="proposed" type="date" class="form-control" value="@FormInput.DateText(form.ProposedDate)" @onchange="e => form.ProposedDate = FormInput.ParseDate(e.Value, form.ProposedDate)" />
                 <div class="text-danger small">@Err(nameof(ScheduleConcernInput.ProposedDate))</div>
             </div>
             <button class="btn btn-primary" disabled="@busy" @onclick="SubmitAsync">Send to the office</button>
