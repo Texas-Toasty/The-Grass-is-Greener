@@ -142,7 +142,7 @@
 
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (int.TryParse(idClaim, out var parsedId))
+        if (authState.User.IsInRole("Customer") && int.TryParse(idClaim, out var parsedId))
         {
             authenticatedCustomerId = parsedId;
         }

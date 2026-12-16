@@ -25,7 +25,7 @@ else if (detail is not null)
     var hasContract = quote.ConvertedServiceContract is not null;
     var isOpen = quote.ReviewStatus is QuoteReviewStatus.PendingOfficeReview or QuoteReviewStatus.CustomerContacted;
     var sla = QuoteDisplay.SlaBadge(quote.SlaStatus, quote.BusinessDaySlaDeadline, Clock.GetUtcNow());
-    var isCommercial = quote.PropertyType == PropertyType.Commercial;
+    var isCommercial = quote.RequiresCommercialApproval;
 
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <h1 class="mb-0 me-2">Quote @quote.ReferenceNumber</h1>
@@ -359,7 +359,7 @@ else if (detail is not null)
 
         // Residential quotes default to the standard rate; commercial pricing is entered deliberately.
         if (detail is { StandardOffering: { } offering } d
-            && d.Request.PropertyType == PropertyType.Residential
+            && !d.Request.RequiresCommercialApproval
             && approveInput.QuotedPrice is null)
         {
             approveInput.QuotedPrice = offering.StandardBasePrice;

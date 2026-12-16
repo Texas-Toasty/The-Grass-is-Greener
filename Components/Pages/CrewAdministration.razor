@@ -40,13 +40,30 @@
         @foreach (var report in reports)
         {
             <article class="card mb-3" @key="report.Id">
-                <div class="card-header d-flex justify-content-between"><strong>@report.Category</strong><span class="badge text-bg-secondary">@report.ReviewStatus</span></div>
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>@report.Category</strong>
+                    <span class="badge @(report.ReviewStatus == ReportReviewStatus.Resolved ? "text-bg-success" : report.ReviewStatus == ReportReviewStatus.UnderReview ? "text-bg-info" : "text-bg-secondary")">@report.ReviewStatus</span>
+                </div>
                 <div class="card-body">
                     <p class="mb-1">@report.Details</p>
                     <div class="small text-muted">Submitted by @report.SubmittedBy on @report.SubmittedAt.ToLocalTime().ToString("g")
                         @if (!string.IsNullOrWhiteSpace(report.RelatedAddress)) { <span> · Related property: @report.RelatedAddress</span> }
                         @if (!string.IsNullOrWhiteSpace(report.SubjectEmployee)) { <span> · Crew member: @report.SubjectEmployee</span> }
                     </div>
+                    @if (!string.IsNullOrWhiteSpace(report.ReviewNotes))
+                    {
+                        <div class="small mt-2"><strong>Review notes:</strong> @report.ReviewNotes</div>
+                    }
+                    @if (report.ReviewStatus != ReportReviewStatus.Resolved)
+                    {
+                        <div class="d-flex gap-2 mt-2">
+                            @if (report.ReviewStatus == ReportReviewStatus.Pending)
+                            {
+                                <button class="btn btn-sm btn-outline-info" @onclick="() => ReviewReportAsync(report.Id, ReportReviewStatus.UnderReview)">Mark Under Review</button>
+                            }
+                            <button class="btn btn-sm btn-outline-success" @onclick="() => ReviewReportAsync(report.Id, ReportReviewStatus.Resolved)">Mark Resolved</button>
+                        </div>
+                    }
                 </div>
             </article>
         }
@@ -56,6 +73,15 @@
 <section>
     <h2>Completed Services &amp; Customer Notifications</h2>
     <p class="text-muted">Completion notices go through the notification outbox (see NotificationLogs). In development nothing is actually emailed; a real email/SMS gateway is still to be connected (SI-03). Use Resend if a notice failed.</p>
+    @{
+        var failedNotices = completedJobs.Count(j => j.LatestNoticeStatus == NotificationDispatchStatus.Failed);
+    }
+    @if (failedNotices > 0)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Attention:</strong> @failedNotices completed service notification(s) failed to deliver. Verify the customer email and retry below.
+        </div>
+    }
     @if (completedJobs.Count == 0)
     {
         <p class="text-muted">No completed services found.</p>
@@ -64,13 +90,31 @@
     {
         <div class="table-responsive">
             <table class="table table-striped align-middle">
-                <thead><tr><th>Property</th><th>Customer</th><th>Completed</th><th>Completion Notes</th><th>Notification</th></tr></thead>
+                <thead><tr><th>Property</th><th>Customer</th><th>Completed</th><th>Completion Notes</th><th>Delivery</th><th>Notification</th></tr></thead>
                 <tbody>
                     @foreach (var job in completedJobs)
                     {
                         <tr>
                             <td>@job.Address</td><td>@job.CustomerName<br /><small class="text-muted">@job.CustomerEmail</small></td>
                             <td>@job.CompletedAt?.ToLocalTime().ToString("g")</td><td>@job.Notes</td>
+                            <td>
+                                @if (job.LatestNoticeStatus == NotificationDispatchStatus.Sent)
+                                {
+                                    <span class="badge text-bg-success">Sent</span>
+                                }
+                                else if (job.LatestNoticeStatus == NotificationDispatchStatus.Failed)
+                                {
+                                    <span class="badge text-bg-danger">Failed</span>
+                                    @if (!string.IsNullOrWhiteSpace(job.LatestNoticeFailure))
+                                    {
+                                        <div class="small text-danger">@job.LatestNoticeFailure</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-secondary">Not recorded</span>
+                                }
+                            </td>
                             <td><button class="btn btn-sm btn-outline-primary" @onclick="() => RetryAsync(job.Id)">Resend notice</button></td>
                         </tr>
                     }
@@ -90,9 +134,18 @@
 
     private async Task RefreshAsync()
     {
-        reports = await CrewOperations.GetReportsForOfficeAsync();
-        completedJobs = await CrewOperations.GetCompletedJobsForOfficeAsync();
-        holdAccounts = await CrewOperations.GetServiceHoldAccountsAsync();
+        var employeeId = StaffClaims.GetEmployeeId((await GetUserAsync()).User) ?? 0;
+        reports = await CrewOperations.GetReportsForOfficeAsync(employeeId);
+        completedJobs = await CrewOperations.GetCompletedJobsForOfficeAsync(employeeId);
+        holdAccounts = await CrewOperations.GetServiceHoldAccountsAsync(employeeId);
+    }
+
+    private async Task ReviewReportAsync(int id, ReportReviewStatus status)
+    {
+        var employeeId = StaffClaims.GetEmployeeId((await GetUserAsync()).User) ?? 0;
+        var result = await CrewOperations.ReviewCrewReportAsync(employeeId, id, status);
+        message = result.Message;
+        await RefreshAsync();
     }
 
     private async Task ClearHoldAsync(int id)

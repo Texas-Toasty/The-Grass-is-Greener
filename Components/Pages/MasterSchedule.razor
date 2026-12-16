@@ -70,6 +70,7 @@ else
                             <label class="form-label" for="wReason">Weather reason (recorded)</label>
                             <textarea id="wReason" class="form-control" rows="2" @bind="weatherForm.Reason" @bind:event="oninput"></textarea>
                             <div class="text-danger small">@Err(nameof(WeatherMoveInput.Reason))</div>
+                            <div class="text-danger small">@Err(nameof(AppointmentInput.CrewId))</div>
                         </div>
                     </div>
                     <button class="btn btn-warning" disabled="@busy" @onclick="SaveWeatherMoveAsync">Move to Friday</button>

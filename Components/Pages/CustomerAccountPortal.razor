@@ -1,5 +1,5 @@
 @page "/account"
-@attribute [Authorize]
+@attribute [Authorize(Roles = "Customer")]
 @rendermode InteractiveServer
 @implements IDisposable
 @inject AuthenticationStateProvider AuthStateProvider
@@ -342,7 +342,7 @@ else
 
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(idClaim, out authenticatedCustomerId))
+        if (!authState.User.IsInRole("Customer") || !int.TryParse(idClaim, out authenticatedCustomerId))
         {
             loadError = "Unable to verify your signed-in customer account.";
             loading = false;

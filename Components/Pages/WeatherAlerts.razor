@@ -304,6 +304,7 @@ else
             var result = await AlertService.PreviewRecipientsAsync(employeeId, date, form.Zone, form.Scope);
             if (!result.Success)
             {
+                fieldErrors = new Dictionary<string, string>(result.FieldErrors);
                 error = result.Message;
                 return;
             }
