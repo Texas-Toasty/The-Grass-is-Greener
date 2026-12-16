@@ -17,6 +17,9 @@ public static class StaffPortalSeeder
         // A non-admin account so role-based denial can be tested.
         await EnsureEmployeeAsync(db, "Carlos Rivera", "carlos.rivera@grassisgreener.example",
             EmployeeRole.CrewLeader, ct);
+        // Jamie Chen is placed on Crew 1 by SchedulingDemoSeeder (which owns crew and job-assignment demo data).
+        await EnsureEmployeeAsync(db, "Jamie Chen", "jamie.chen@grassisgreener.example",
+            EmployeeRole.CrewMember, ct);
 
         if (!await db.QuoteRequests.AnyAsync(q => q.ReferenceNumber.StartsWith("Q-DEMO"), ct))
         {

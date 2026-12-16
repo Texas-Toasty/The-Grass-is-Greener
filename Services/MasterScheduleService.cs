@@ -55,8 +55,6 @@ public sealed record ScheduleWeekView(DateOnly WeekStart, IReadOnlyList<Schedule
 
 public sealed record ContractOption(int Id, string Label);
 
-public sealed record CrewMemberOption(int Id, string Name);
-
 public sealed record CrewOption(int Id, string Name, string Zone, IReadOnlyList<CrewMemberOption> Members);
 
 public sealed record ScheduleFormOptions(IReadOnlyList<ContractOption> Contracts, IReadOnlyList<CrewOption> Crews);
