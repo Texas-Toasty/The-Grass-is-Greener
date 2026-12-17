@@ -1,39 +1,264 @@
-html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+/* ==========================================================================
+   The Grass is Greener - brand theme
+   Palette: turf (deep green), blade (bright green), snow (page), frost (tints),
+   ink (text), deck (mower-yellow accent, used sparingly).
+   Bootstrap 5.3 variables are overridden here so every existing page picks up
+   the theme without markup changes.
+   ========================================================================== */
+
+:root {
+    --gg-turf: #1d4a2b;
+    --gg-turf-deep: #143820;
+    --gg-blade: #3f8f3a;
+    --gg-primary: #2d6a33;
+    --gg-primary-hover: #245a2b;
+    --gg-snow: #f5f7f3;
+    --gg-frost: #e3ece7;
+    --gg-frost-line: #cfdcd4;
+    --gg-ink: #17281d;
+    --gg-ink-soft: #55665b;
+    --gg-deck: #e8b230;
+
+    --bs-body-font-family: 'Figtree', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --bs-body-color: var(--gg-ink);
+    --bs-body-color-rgb: 23, 40, 29;
+    --bs-body-bg: var(--gg-snow);
+    --bs-body-bg-rgb: 245, 247, 243;
+    --bs-secondary-color: var(--gg-ink-soft);
+    --bs-border-color: var(--gg-frost-line);
+    --bs-primary: var(--gg-primary);
+    --bs-primary-rgb: 45, 106, 51;
+    --bs-link-color: var(--gg-primary);
+    --bs-link-color-rgb: 45, 106, 51;
+    --bs-link-hover-color: var(--gg-turf);
+    --bs-link-hover-color-rgb: 29, 74, 43;
+    --bs-success: #3f8f3a;
+    --bs-success-rgb: 63, 143, 58;
+    --bs-border-radius: 0.5rem;
+    --bs-border-radius-lg: 0.75rem;
+    --bs-focus-ring-color: rgba(63, 143, 58, 0.35);
 }
 
-a, .btn-link {
-    color: #006bb7;
+html, body {
+    font-family: var(--bs-body-font-family);
+    background-color: var(--gg-snow);
+    color: var(--gg-ink);
 }
+
+/* ---- Type ---------------------------------------------------------------- */
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6,
+.display-5, .navbar-brand {
+    font-family: 'Bricolage Grotesque', 'Figtree', 'Helvetica Neue', Arial, sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--gg-turf);
+}
+
+h1 { font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.4rem); margin-bottom: 0.75rem; }
+
+.lead { font-size: 1.15rem; font-weight: 400; color: var(--gg-ink-soft); max-width: 62ch; }
+
+p { max-width: 75ch; }
+
+a, .btn-link { color: var(--gg-primary); }
+a:hover, .btn-link:hover { color: var(--gg-turf); }
+
+.content { padding-top: 1.5rem; padding-bottom: 3rem; }
+
+h1:focus { outline: none; }
+
+/* ---- Buttons -------------------------------------------------------------- */
+.btn { font-weight: 600; border-radius: 0.5rem; }
 
 .btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    --bs-btn-color: #fff;
+    --bs-btn-bg: var(--gg-primary);
+    --bs-btn-border-color: var(--gg-primary);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--gg-primary-hover);
+    --bs-btn-hover-border-color: var(--gg-primary-hover);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--gg-turf);
+    --bs-btn-active-border-color: var(--gg-turf);
+    --bs-btn-disabled-bg: var(--gg-primary);
+    --bs-btn-disabled-border-color: var(--gg-primary);
+    --bs-btn-focus-shadow-rgb: 63, 143, 58;
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+.btn-outline-primary {
+    --bs-btn-color: var(--gg-primary);
+    --bs-btn-border-color: var(--gg-primary);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--gg-primary);
+    --bs-btn-hover-border-color: var(--gg-primary);
+    --bs-btn-active-bg: var(--gg-turf);
+    --bs-btn-active-border-color: var(--gg-turf);
+    --bs-btn-disabled-color: var(--gg-primary);
+    --bs-btn-disabled-border-color: var(--gg-primary);
 }
 
-.content {
-    padding-top: 1.1rem;
+.btn-outline-secondary {
+    --bs-btn-color: var(--gg-turf);
+    --bs-btn-border-color: #9db3a5;
+    --bs-btn-hover-color: var(--gg-turf);
+    --bs-btn-hover-bg: var(--gg-frost);
+    --bs-btn-hover-border-color: var(--gg-turf);
+    --bs-btn-active-color: var(--gg-turf);
+    --bs-btn-active-bg: var(--gg-frost-line);
+    --bs-btn-active-border-color: var(--gg-turf);
 }
 
-h1:focus {
+/* Focus: one visible ring, brand green, offset so it reads on any surface */
+.btn:focus-visible, .btn:active:focus, .btn-link.nav-link:focus,
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+    border-color: var(--gg-blade);
+    box-shadow: 0 0 0 0.1rem var(--gg-snow), 0 0 0 0.25rem rgba(63, 143, 58, 0.55);
     outline: none;
 }
 
-.valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+/* ---- Cards ---------------------------------------------------------------- */
+.card {
+    --bs-card-border-color: var(--gg-frost-line);
+    --bs-card-border-radius: 0.75rem;
+    --bs-card-inner-border-radius: calc(0.75rem - 1px);
+    --bs-card-cap-bg: var(--gg-frost);
+    --bs-card-bg: #fff;
+    box-shadow: none;
 }
 
-.invalid {
-    outline: 1px solid #e50000;
+.card-header {
+    font-family: 'Bricolage Grotesque', 'Figtree', Arial, sans-serif;
+    font-weight: 600;
+    color: var(--gg-turf);
+    border-bottom-color: var(--gg-frost-line);
 }
 
-.validation-message {
-    color: #e50000;
+.list-group { --bs-list-group-border-color: var(--gg-frost-line); }
+
+/* ---- Tables --------------------------------------------------------------- */
+.table {
+    --bs-table-bg: transparent;
+    --bs-table-striped-bg: rgba(29, 74, 43, 0.035);
+    --bs-table-hover-bg: rgba(63, 143, 58, 0.08);
+    --bs-table-border-color: var(--gg-frost-line);
+}
+
+.table > thead > tr > th {
+    background-color: var(--gg-frost);
+    color: var(--gg-turf);
+    font-weight: 600;
+    border-bottom: 2px solid var(--gg-frost-line);
+}
+
+/* ---- Forms ---------------------------------------------------------------- */
+.form-label { font-weight: 600; color: var(--gg-turf); }
+
+.form-control, .form-select { border-color: #b7c9bd; background-color: #fff; }
+
+.form-check-input:checked {
+    background-color: var(--gg-primary);
+    border-color: var(--gg-primary);
+}
+
+.valid.modified:not([type=checkbox]) { outline: 1px solid #2f8f46; }
+.invalid { outline: 1px solid #c0392b; }
+.validation-message { color: #b3261e; }
+
+/* ---- Alerts and badges ---------------------------------------------------- */
+.alert { border-radius: 0.5rem; border-width: 1px; }
+.alert-info    { --bs-alert-color: #1e4552; --bs-alert-bg: #e1eff3; --bs-alert-border-color: #bfd9e1; }
+.alert-success { --bs-alert-color: #1d4a2b; --bs-alert-bg: #e2f1e0; --bs-alert-border-color: #bcdcb8; }
+.alert-warning { --bs-alert-color: #5c4408; --bs-alert-bg: #fbf0d0; --bs-alert-border-color: #efd88f; }
+
+.badge { font-weight: 600; letter-spacing: 0.01em; }
+.badge.text-bg-success { background-color: #2f7d34 !important; color: #fff !important; }
+.badge.text-bg-light   { background-color: var(--gg-frost) !important; color: var(--gg-turf) !important; border: 1px solid var(--gg-frost-line); }
+
+/* ---- Components that bake in Bootstrap blue ------------------------------- */
+.nav-pills {
+    --bs-nav-pills-link-active-bg: var(--gg-primary);
+    --bs-nav-pills-link-active-color: #fff;
+    --bs-nav-link-color: var(--gg-turf);
+    --bs-nav-link-hover-color: var(--gg-primary-hover);
+}
+
+.nav-pills .nav-link { font-weight: 600; }
+
+.page-link { color: var(--gg-primary); }
+.active > .page-link, .page-link.active { background-color: var(--gg-primary); border-color: var(--gg-primary); }
+.list-group-item.active { background-color: var(--gg-primary); border-color: var(--gg-primary); }
+.progress-bar { background-color: var(--gg-blade); }
+
+/* ==========================================================================
+   Home hero: freshly mown stripes
+   ========================================================================== */
+.gg-hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: 1rem;
+    padding: clamp(2rem, 5vw, 4rem);
+    color: #fff;
+    background:
+        linear-gradient(180deg, rgba(10, 36, 18, 0.1) 0%, rgba(10, 36, 18, 0.55) 100%),
+        repeating-linear-gradient(90deg, #2f7a35 0, #2f7a35 64px, #38853c 64px, #38853c 128px);
+}
+
+.gg-hero h1 {
+    color: #fff;
+    font-size: clamp(2.25rem, 1.5rem + 3vw, 3.75rem);
+    line-height: 1.05;
+    margin-bottom: 1rem;
+    max-width: 16ch;
+}
+
+.gg-hero .lead { color: rgba(255, 255, 255, 0.92); max-width: 52ch; margin-bottom: 1.75rem; }
+
+.gg-hero .btn-deck {
+    --bs-btn-color: #2a2006;
+    --bs-btn-bg: var(--gg-deck);
+    --bs-btn-border-color: var(--gg-deck);
+    --bs-btn-hover-color: #2a2006;
+    --bs-btn-hover-bg: #f3c24d;
+    --bs-btn-hover-border-color: #f3c24d;
+    --bs-btn-active-bg: #d99f1f;
+    --bs-btn-active-border-color: #d99f1f;
+}
+
+.gg-hero .btn-outline-light {
+    --bs-btn-border-color: rgba(255, 255, 255, 0.75);
+    --bs-btn-hover-color: var(--gg-turf);
+}
+
+.gg-hero-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2rem;
+    align-items: center;
+}
+
+.gg-hero-art { display: none; width: 100%; height: auto; border-radius: 0.75rem; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2); }
+
+@media (min-width: 992px) {
+    .gg-hero-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); }
+    .gg-hero-art { display: block; }
+}
+
+.gg-service-img { display: block; width: 100%; height: 150px; object-fit: cover; border-bottom: 1px solid var(--gg-frost-line); }
+
+.gg-points { margin-top: 2rem; }
+
+.gg-point {
+    border-top: 3px solid var(--gg-blade);
+    padding-top: 1rem;
+    height: 100%;
+}
+
+.gg-point h2 { font-size: 1.2rem; margin-bottom: 0.4rem; }
+.gg-point p { margin-bottom: 0; color: var(--gg-ink-soft); }
+
+@media (prefers-reduced-motion: no-preference) {
+    .btn { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
 }
 
 .blazor-error-boundary {
