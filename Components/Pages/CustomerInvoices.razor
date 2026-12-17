@@ -1,0 +1,80 @@
+@page "/account/invoices"
+@attribute [Authorize(Roles = "Customer")]
+@rendermode InteractiveServer
+@inject AuthenticationStateProvider AuthStateProvider
+@inject BillingService Billing
+
+<PageTitle>My Invoices | The Grass is Greener</PageTitle>
+
+<h1>My Invoices</h1>
+<p class="lead">Itemized invoices for your completed services and any applicable fees. Open an invoice to view it or pay it.</p>
+
+@if (loading)
+{
+    <p><em>Loading your invoices...</em></p>
+}
+else if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (invoices.Count == 0)
+{
+    <p class="text-muted">You don't have any invoices yet. Invoices are issued after services are completed.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Invoice</th>
+                    <th scope="col">Invoice date</th>
+                    <th scope="col">Due date</th>
+                    <th scope="col" class="text-end">Total</th>
+                    <th scope="col">Status</th>
+                    <th scope="col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var invoice in invoices)
+                {
+                    <tr>
+                        <td>@invoice.InvoiceNumber</td>
+                        <td>@BusinessTime.ToCentral(invoice.IssuedAt).ToString("MMM d, yyyy")</td>
+                        <td>@invoice.DueDate.ToString("MMM d, yyyy")</td>
+                        <td class="text-end">@invoice.TotalDue.ToString("C")</td>
+                        <td>
+                            <span class="badge @(invoice.Status == InvoiceStatus.Paid ? "text-bg-success" : invoice.Status == InvoiceStatus.Overdue ? "text-bg-danger" : "text-bg-secondary")">@invoice.Status</span>
+                        </td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-primary" href="/account/invoices/@invoice.Id">
+                                @(invoice.Status == InvoiceStatus.Paid ? "View" : "View / Pay")
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private bool loading = true;
+    private string? loadError;
+    private IReadOnlyList<Invoice> invoices = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!authState.User.IsInRole("Customer") || !int.TryParse(idClaim, out var customerId))
+        {
+            loadError = "Unable to verify your signed-in customer account.";
+            loading = false;
+            return;
+        }
+
+        invoices = await Billing.GetInvoicesForCustomerAsync(customerId);
+        loading = false;
+    }
+}

@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Authentication.Cookies
 @inject StaffAccountService StaffAccounts
 @inject IWebHostEnvironment HostEnvironment
+@inject ItMonitoringService Monitoring
 @inject NavigationManager Navigation
 
 <PageTitle>Staff Sign In | The Grass is Greener</PageTitle>
@@ -90,6 +91,8 @@
         var employee = await StaffAccounts.GetActiveEmployeeByEmailAsync(email);
         if (employee is null)
         {
+            // Failed attempts are audit-logged; repeated ones alert IT (FR-08.3, Section 3.2.8.5).
+            await Monitoring.RecordFailedSignInAsync(email, "Staff", HttpContext.Connection.RemoteIpAddress?.ToString());
             errorMessage = "No active employee account was found for that email address.";
             return;
         }
@@ -109,6 +112,7 @@
         {
             EmployeeRole.OfficeAdministrator => "/office/quotes",
             EmployeeRole.CrewLeader or EmployeeRole.CrewMember => "/crew",
+            EmployeeRole.ItSpecialist => "/it/health",
             _ => "/"
         };
         var target = IsSafeLocalReturnUrl(ReturnUrl) ? ReturnUrl! : defaultTarget;

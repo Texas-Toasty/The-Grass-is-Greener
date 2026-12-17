@@ -1,0 +1,102 @@
+@* Self-contained invoice record: seller, buyer, itemized lines (quantity x rate), totals, terms and due date.
+   Used by the customer invoice page, the receipt page and the read-only Office Administrator lookup. *@
+
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="d-flex justify-content-between flex-wrap gap-3">
+            <div>
+                <h2 class="h4 mb-1">@Invoice.SellerName</h2>
+                <div>@Invoice.SellerAddress</div>
+                @if (!string.IsNullOrWhiteSpace(Invoice.SellerContact))
+                {
+                    <div>@Invoice.SellerContact</div>
+                }
+            </div>
+            <div class="text-md-end">
+                <div class="h5 mb-1">Invoice @Invoice.InvoiceNumber</div>
+                <div>Invoice date: @BusinessTime.ToCentral(Invoice.IssuedAt).ToString("MMM d, yyyy")</div>
+                <div>Due date: @Invoice.DueDate.ToString("MMM d, yyyy")</div>
+                @if (Invoice.PaidAt is not null)
+                {
+                    <div>Paid: @BusinessTime.ToCentral(Invoice.PaidAt.Value).ToString("MMM d, yyyy")</div>
+                }
+                <span class="badge @StatusBadgeClass">@Invoice.Status</span>
+            </div>
+        </div>
+
+        <hr />
+
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <div class="text-muted small">Bill to</div>
+                <div><strong>@Invoice.BuyerName</strong></div>
+                <div>@Invoice.BuyerEmail</div>
+                <div>@Invoice.BuyerPhone</div>
+            </div>
+            <div class="col-md-6">
+                <div class="text-muted small">Billing period</div>
+                <div>@Invoice.BillingPeriodStart.ToString("MMM d, yyyy") &ndash; @Invoice.BillingPeriodEnd.ToString("MMM d, yyyy")</div>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Description</th>
+                        <th scope="col" class="text-end">Qty</th>
+                        <th scope="col" class="text-end">Rate</th>
+                        <th scope="col" class="text-end">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Invoice.LineItems)
+                    {
+                        <tr>
+                            <td>
+                                @line.Description
+                                @if (line.LineItemType == InvoiceLineItemType.CancellationFee)
+                                {
+                                    <span class="badge text-bg-warning ms-1">Cancellation fee</span>
+                                }
+                                else if (line.LineItemType == InvoiceLineItemType.LateFee)
+                                {
+                                    <span class="badge text-bg-danger ms-1">Late fee</span>
+                                }
+                            </td>
+                            <td class="text-end">@line.Quantity</td>
+                            <td class="text-end">@line.UnitPrice.ToString("C")</td>
+                            <td class="text-end">@line.LineTotal.ToString("C")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="3" class="text-end">Service subtotal</td><td class="text-end">@Invoice.ServiceSubtotal.ToString("C")</td></tr>
+                    @if (Invoice.CancellationFee > 0)
+                    {
+                        <tr><td colspan="3" class="text-end">Cancellation fee</td><td class="text-end">@Invoice.CancellationFee.ToString("C")</td></tr>
+                    }
+                    @if (Invoice.LateFee > 0)
+                    {
+                        <tr><td colspan="3" class="text-end">Late fee</td><td class="text-end">@Invoice.LateFee.ToString("C")</td></tr>
+                    }
+                    <tr class="fw-bold"><td colspan="3" class="text-end">Total due</td><td class="text-end">@Invoice.TotalDue.ToString("C")</td></tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <p class="small text-muted mb-0"><strong>Payment terms:</strong> @Invoice.PaymentTerms</p>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Invoice Invoice { get; set; } = default!;
+
+    private string StatusBadgeClass => Invoice.Status switch
+    {
+        InvoiceStatus.Paid => "text-bg-success",
+        InvoiceStatus.Overdue => "text-bg-danger",
+        _ => "text-bg-secondary"
+    };
+}

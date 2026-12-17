@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Authentication.Cookies
 @inject CustomerAccountService AccountService
 @inject IWebHostEnvironment HostEnvironment
+@inject ItMonitoringService Monitoring
 @inject NavigationManager Navigation
 
 <PageTitle>Customer Sign In | The Grass is Greener</PageTitle>
@@ -90,6 +91,7 @@
         var account = await AccountService.GetCustomerByEmailForSignInAsync(email);
         if (account is null)
         {
+            await Monitoring.RecordFailedSignInAsync(email, "Customer", HttpContext.Connection.RemoteIpAddress?.ToString());
             errorMessage = "No customer account was found for that email address.";
             return;
         }

@@ -235,3 +235,22 @@ public enum NotificationDispatchStatus
     Sent = 1,
     Failed = 2
 }
+
+/// <summary>
+/// Kinds of security / operations alert raised for IT Specialists (FR-08.4, Section 3.2.8.5).
+/// </summary>
+public enum SecurityAlertType
+{
+    RepeatedUnauthorizedAccess = 0,
+    BackupFailure = 1
+}
+
+/// <summary>
+/// Technical support ticket lifecycle tracked by IT Specialists (FR-08.4).
+/// </summary>
+public enum TechnicalTicketStatus
+{
+    Open = 0,
+    InProgress = 1,
+    Resolved = 2
+}

@@ -31,6 +31,30 @@ public class Invoice
 
     public DateOnly BillingPeriodEnd { get; set; }
 
+    // ---- Self-contained invoice record: seller/buyer/terms are copied onto the invoice when it is issued so an
+    // old invoice never changes if a customer or business address is edited later (5-year retention, Section 5).
+    [MaxLength(150)]
+    public string SellerName { get; set; } = string.Empty;
+
+    [MaxLength(250)]
+    public string SellerAddress { get; set; } = string.Empty;
+
+    [MaxLength(200)]
+    public string SellerContact { get; set; } = string.Empty;
+
+    [MaxLength(150)]
+    public string BuyerName { get; set; } = string.Empty;
+
+    [MaxLength(254)]
+    public string BuyerEmail { get; set; } = string.Empty;
+
+    [MaxLength(25)]
+    public string BuyerPhone { get; set; } = string.Empty;
+
+    /// <summary>Human-readable payment terms, e.g. "Due within 30 days; a $15.00 late fee applies after the due date."</summary>
+    [MaxLength(300)]
+    public string PaymentTerms { get; set; } = string.Empty;
+
     [Precision(18, 2)]
     public decimal ServiceSubtotal { get; set; }
 

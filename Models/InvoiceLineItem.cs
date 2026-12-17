@@ -8,6 +8,8 @@ namespace TheGrassIsGreener.Models;
 /// Represents an individual line item on an itemized customer invoice (FR-06.1, Section 3.4.6).
 /// </summary>
 [Table("InvoiceLineItems")]
+// An appointment can be billed on at most one invoice line (EF leaves NULL rows out of the unique index).
+[Index(nameof(ServiceAppointmentId), IsUnique = true)]
 public class InvoiceLineItem
 {
     [Key]

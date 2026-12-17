@@ -1,0 +1,160 @@
+@page "/office/invoices"
+@attribute [Authorize(Roles = "OfficeAdministrator")]
+@rendermode InteractiveServer
+@inject BillingService Billing
+
+<PageTitle>Invoice Lookup | The Grass is Greener</PageTitle>
+
+<h1>Invoice Lookup</h1>
+<p class="lead">
+    Read-only view of customer invoices for answering billing questions. Office Administrators cannot edit invoices
+    or take payments here.
+</p>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+<form class="row g-2 mb-4" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <div class="col-md-6">
+        <label for="search" class="visually-hidden">Search invoices</label>
+        <input id="search" class="form-control" placeholder="Invoice number, customer name or email" @bind="searchTerm" @bind:event="oninput" />
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-primary">Search</button>
+    </div>
+</form>
+
+@if (loading)
+{
+    <p><em>Loading invoices...</em></p>
+}
+else if (invoices.Count == 0)
+{
+    <p class="text-muted">No invoices match your search.</p>
+}
+else
+{
+    <div class="table-responsive mb-4">
+        <table class="table table-striped table-hover align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Invoice</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Invoice date</th>
+                    <th scope="col">Due date</th>
+                    <th scope="col" class="text-end">Total</th>
+                    <th scope="col">Status</th>
+                    <th scope="col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in invoices)
+                {
+                    <tr class="@(selected?.Id == row.Id ? "table-active" : null)">
+                        <td>@row.InvoiceNumber</td>
+                        <td>@row.CustomerAccount.FullName<div class="small text-muted">@row.CustomerAccount.EmailAddress</div></td>
+                        <td>@BusinessTime.ToCentral(row.IssuedAt).ToString("MMM d, yyyy")</td>
+                        <td>@row.DueDate.ToString("MMM d, yyyy")</td>
+                        <td class="text-end">@row.TotalDue.ToString("C")</td>
+                        <td><span class="badge @(row.Status == InvoiceStatus.Paid ? "text-bg-success" : row.Status == InvoiceStatus.Overdue ? "text-bg-danger" : "text-bg-secondary")">@row.Status</span></td>
+                        <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => SelectAsync(row.Id)">View</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (selected is not null)
+{
+    <section aria-labelledby="detailHeading">
+        <h2 id="detailHeading" class="h4">Invoice detail <span class="badge text-bg-light">Read-only</span></h2>
+        <p class="small text-muted">
+            Customer account status: <strong>@selected.CustomerAccount.AccountStatus</strong>
+            @if (selected.CustomerAccount.CancellationFeeFlag)
+            {
+                <span class="badge text-bg-warning ms-1">Cancellation fee flagged</span>
+            }
+        </p>
+
+        <InvoiceDocument Invoice="selected" />
+
+        <h3 class="h5">Payment attempts</h3>
+        @if (selected.PaymentRecords.Count == 0)
+        {
+            <p class="text-muted">No payment attempts have been made.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th>Date</th><th class="text-end">Amount</th><th>Result</th><th>Receipt</th><th>Note</th></tr></thead>
+                    <tbody>
+                        @foreach (var payment in selected.PaymentRecords.OrderByDescending(p => p.PaymentDate))
+                        {
+                            <tr>
+                                <td>@BusinessTime.ToCentral(payment.PaymentDate).ToString("MMM d, yyyy h:mm tt")</td>
+                                <td class="text-end">@payment.AmountPaid.ToString("C")</td>
+                                <td>@payment.GatewayConfirmationStatus</td>
+                                <td>@payment.ReceiptNumber</td>
+                                <td>@payment.FailureReason</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    private IReadOnlyList<Invoice> invoices = [];
+    private Invoice? selected;
+    private string? searchTerm;
+    private string? errorMessage;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await SearchAsync();
+    }
+
+    private async Task<int> GetEmployeeIdAsync()
+    {
+        var state = AuthenticationStateTask is null ? null : await AuthenticationStateTask;
+        return state is null ? 0 : StaffClaims.GetEmployeeId(state.User) ?? 0;
+    }
+
+    private async Task SearchAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        selected = null;
+
+        var result = await Billing.SearchInvoicesForOfficeAsync(await GetEmployeeIdAsync(), searchTerm);
+        if (result.Success && result.Data is not null)
+            invoices = result.Data;
+        else
+        {
+            invoices = [];
+            errorMessage = result.Message;
+        }
+
+        loading = false;
+    }
+
+    private async Task SelectAsync(int invoiceId)
+    {
+        errorMessage = null;
+        var result = await Billing.GetInvoiceForOfficeAsync(await GetEmployeeIdAsync(), invoiceId);
+        if (result.Success)
+            selected = result.Data;
+        else
+            errorMessage = result.Message;
+    }
+}

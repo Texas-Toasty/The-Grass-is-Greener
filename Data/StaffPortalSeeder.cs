@@ -20,6 +20,9 @@ public static class StaffPortalSeeder
         // Jamie Chen is placed on Crew 1 by SchedulingDemoSeeder (which owns crew and job-assignment demo data).
         await EnsureEmployeeAsync(db, "Jamie Chen", "jamie.chen@grassisgreener.example",
             EmployeeRole.CrewMember, ct);
+        // IT Specialist for employee management and system monitoring (US-17).
+        await EnsureEmployeeAsync(db, "Imani Brooks", "imani.brooks@grassisgreener.example",
+            EmployeeRole.ItSpecialist, ct);
 
         if (!await db.QuoteRequests.AnyAsync(q => q.ReferenceNumber.StartsWith("Q-DEMO"), ct))
         {
