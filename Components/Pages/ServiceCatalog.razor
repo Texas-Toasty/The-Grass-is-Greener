@@ -22,7 +22,8 @@ else
         @foreach (var offering in offerings)
         {
             <div class="col-md-6 col-lg-4 mb-4">
-                <div class="card h-100">
+                <div class="card h-100 overflow-hidden">
+                    <img class="gg-service-img" src="@ServiceImage(offering.ServiceCategory)" alt="" />
                     <div class="card-body d-flex flex-column">
                         <h2 class="card-title h4">@offering.Name</h2>
                         @if (offering.RequiresSeasonalContract)
@@ -49,6 +50,13 @@ else
 
 @code {
     private List<ServiceOffering>? offerings;
+
+    private static string ServiceImage(ServiceCategory category) => category switch
+    {
+        ServiceCategory.Mowing => "images/service-mowing.svg",
+        ServiceCategory.SnowRemoval => "images/service-snow.svg",
+        _ => "images/service-landscaping.svg"
+    };
 
     protected override async Task OnInitializedAsync()
     {

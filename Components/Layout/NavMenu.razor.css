@@ -17,11 +17,25 @@
 
 .top-row {
     min-height: 3.5rem;
-    background-color: rgba(0,0,0,0.4);
+    background-color: rgba(0,0,0,0.28);
+    border-bottom: 0;
 }
 
 .navbar-brand {
-    font-size: 1.1rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.15rem;
+    color: #fff;
+}
+
+/* Brand mark: three blades of grass */
+.navbar-brand::before {
+    content: "";
+    width: 1.6rem;
+    height: 1.6rem;
+    flex-shrink: 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233f8f3a'/%3E%3Cpath d='M16 26C16 18 15 12 12 6c4 3 6 9 4 20Zm0 0c1-7 3-12 8-16-2 6-4 11-8 16Zm0 0C13 20 9 17 6 15c5 0 8 3 10 11Z' fill='%23fff'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
 .bi {
@@ -86,10 +100,10 @@
 
     .nav-item .nav-link,
     .nav-item ::deep .nav-link {
-        color: #d7d7d7;
+        color: #d4e3d9;
         background: none;
         border: none;
-        border-radius: 4px;
+        border-radius: 6px;
         min-height: 3rem;
         padding: 0.5rem 0.75rem;
         display: flex;
@@ -100,13 +114,15 @@
     }
 
 .nav-item ::deep a.active {
-    background-color: rgba(255,255,255,0.37);
+    background-color: rgba(255,255,255,0.14);
+    box-shadow: inset 3px 0 0 #e8b230;
     color: white;
+    font-weight: 600;
 }
 
 .nav-item .nav-link:hover,
 .nav-item ::deep .nav-link:hover {
-    background-color: rgba(255,255,255,0.1);
+    background-color: rgba(255,255,255,0.08);
     color: white;
 }
 

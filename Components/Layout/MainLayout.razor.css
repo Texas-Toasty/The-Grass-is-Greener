@@ -9,12 +9,15 @@ main {
 }
 
 .sidebar {
-    background-image: linear-gradient(180deg, rgb(5, 39, 103) 0%, #3a0647 70%);
+    background-color: #1d4a2b;
+    background-image: linear-gradient(180deg, #1d4a2b 0%, #143820 100%);
 }
 
 .top-row {
-    background-color: #f7f7f7;
-    border-bottom: 1px solid #d6d5d5;
+    background-color: #fff;
+    border-bottom: 1px solid #cfdcd4;
+    color: #55665b;
+    font-size: 0.95rem;
     justify-content: flex-end;
     height: 3.5rem;
     display: flex;
@@ -78,7 +81,7 @@ main {
 
 #blazor-error-ui {
     color-scheme: light only;
-    background: lightyellow;
+    background: #fbf0d0;
     bottom: 0;
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     box-sizing: border-box;
