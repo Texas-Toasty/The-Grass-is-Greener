@@ -34,4 +34,40 @@ public class GrassIsGreenerDbContext : DbContext
     public DbSet<ContactInquiry> ContactInquiries => Set<ContactInquiry>();
     public DbSet<ApprovedServiceZipCode> ApprovedServiceZipCodes => Set<ApprovedServiceZipCode>();
     public DbSet<SystemConfiguration> SystemConfigurations => Set<SystemConfiguration>();
+    public DbSet<SecurityAlert> SecurityAlerts => Set<SecurityAlert>();
+    public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
+    public DbSet<TechnicalTicket> TechnicalTickets => Set<TechnicalTicket>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Duplicate-charge protection: at most ONE pending payment per invoice at a time (GatewayConfirmationStatus 0 = Pending).
+        // A filtered unique index cannot be expressed with data annotations, so it is configured here.
+        modelBuilder.Entity<PaymentRecord>()
+            .HasIndex(p => p.InvoiceId)
+            .HasFilter("[GatewayConfirmationStatus] = 0")
+            .IsUnique()
+            .HasDatabaseName("UX_PaymentRecords_OnePendingPerInvoice");
+    }
+
+    // Audit log entries are append-only (FR-08.3, DC-04): any attempt to change or delete one through EF is rejected.
+    // Hardening to consider later: also deny UPDATE/DELETE on AuditLogs to the application's database login.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        GuardAuditLog();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        GuardAuditLog();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void GuardAuditLog()
+    {
+        if (ChangeTracker.Entries<AuditLog>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Audit log entries are immutable and cannot be modified or deleted.");
+    }
 }

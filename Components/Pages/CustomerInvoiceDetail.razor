@@ -1,0 +1,151 @@
+@page "/account/invoices/{InvoiceId:int}"
+@attribute [Authorize(Roles = "Customer")]
+@rendermode InteractiveServer
+@inject AuthenticationStateProvider AuthStateProvider
+@inject BillingService Billing
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment HostEnvironment
+
+<PageTitle>Invoice | The Grass is Greener</PageTitle>
+
+@if (loading)
+{
+    <p><em>Loading invoice...</em></p>
+}
+else if (invoice is null)
+{
+    <div class="alert alert-danger" role="alert">@(loadError ?? "Invoice could not be found.")</div>
+    <a href="/account/invoices">Back to my invoices</a>
+}
+else
+{
+    <h1>Invoice @invoice.InvoiceNumber</h1>
+
+    @if (invoice.Status == InvoiceStatus.Overdue || invoice.CustomerAccount.AccountStatus == CustomerAccountStatus.ServiceHold)
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Overdue balance:</strong> A late fee has been added and your scheduled services are suspended on Service Hold.
+            Paying this invoice in full lifts the hold automatically.
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(paymentMessage))
+    {
+        <div class="alert @(paymentSucceeded ? "alert-success" : "alert-danger")" role="@(paymentSucceeded ? "status" : "alert")">@paymentMessage</div>
+    }
+
+    <InvoiceDocument Invoice="invoice" />
+
+    @if (invoice.Status == InvoiceStatus.Paid)
+    {
+        <a class="btn btn-outline-success" href="/account/invoices/@invoice.Id/receipt">View payment receipt</a>
+    }
+    else
+    {
+        <div class="card mb-4">
+            <div class="card-header">Pay @invoice.TotalDue.ToString("C")</div>
+            <div class="card-body">
+                <p class="small text-muted">
+                    Payments are processed securely by our payment processor. We never see or store your card number.
+                </p>
+
+                <div class="mb-3">
+                    <label for="paymentMethod" class="form-label">Payment method</label>
+                    <select id="paymentMethod" class="form-select" @bind="selectedMethod" disabled="@submitting">
+                        <option value="saved">
+                            @(string.IsNullOrWhiteSpace(invoice.CustomerAccount.BillingProfileReference)
+                                ? "Saved billing profile (none on file)"
+                                : "Saved billing profile on file")
+                        </option>
+                        @if (HostEnvironment.IsDevelopment())
+                        {
+                            <option value="declined">TEST: card that is declined</option>
+                            <option value="invalid">TEST: invalid billing information</option>
+                        }
+                    </select>
+                </div>
+
+                <button type="button" class="btn btn-success" disabled="@submitting" @onclick="PayAsync">
+                    @(submitting ? "Processing..." : $"Pay {invoice.TotalDue:C} now")
+                </button>
+            </div>
+        </div>
+    }
+
+    <a href="/account/invoices">&larr; All invoices</a>
+}
+
+@code {
+    [Parameter]
+    public int InvoiceId { get; set; }
+
+    private int customerId;
+    private bool loading = true;
+    private string? loadError;
+    private Invoice? invoice;
+
+    private string selectedMethod = "saved";
+    // One key per payment form: clicking twice or retrying the same submission can never charge twice.
+    private string paymentKey = NewKey();
+    private bool submitting;
+    private bool paymentSucceeded;
+    private string? paymentMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!authState.User.IsInRole("Customer") || !int.TryParse(idClaim, out customerId))
+        {
+            loadError = "Unable to verify your signed-in customer account.";
+            loading = false;
+            return;
+        }
+
+        await LoadAsync();
+        loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Billing.GetCustomerInvoiceAsync(customerId, InvoiceId);
+        invoice = result.Success ? result.Data : null;
+        loadError = result.Success ? null : result.Message;
+    }
+
+    private async Task PayAsync()
+    {
+        if (submitting || invoice is null)
+            return;
+
+        submitting = true;
+        paymentMessage = null;
+        try
+        {
+            var token = selectedMethod switch
+            {
+                "declined" => "pm_declined",
+                "invalid" => "pm_invalid",
+                _ => invoice.CustomerAccount.BillingProfileReference ?? string.Empty
+            };
+
+            var result = await Billing.PayInvoiceAsync(customerId, InvoiceId, token, paymentKey);
+            if (result.Success)
+            {
+                Navigation.NavigateTo($"/account/invoices/{InvoiceId}/receipt");
+                return;
+            }
+
+            paymentSucceeded = false;
+            paymentMessage = result.Message;
+            paymentKey = NewKey(); // a failed attempt can be retried with a fresh key
+            await LoadAsync();
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string NewKey() => Guid.NewGuid().ToString("N");
+}

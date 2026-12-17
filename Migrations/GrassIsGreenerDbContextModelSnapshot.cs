@@ -138,6 +138,31 @@ namespace TheGrassIsGreener.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("TheGrassIsGreener.Models.BackupRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletedAt");
+
+                    b.ToTable("BackupRuns");
+                });
+
             modelBuilder.Entity("TheGrassIsGreener.Models.ContactInquiry", b =>
                 {
                     b.Property<int>("Id")
@@ -392,6 +417,21 @@ namespace TheGrassIsGreener.Migrations
                     b.Property<DateOnly>("BillingPeriodStart")
                         .HasColumnType("date");
 
+                    b.Property<string>("BuyerEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<string>("BuyerName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("BuyerPhone")
+                        .IsRequired()
+                        .HasMaxLength(25)
+                        .HasColumnType("nvarchar(25)");
+
                     b.Property<decimal>("CancellationFee")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -416,6 +456,26 @@ namespace TheGrassIsGreener.Migrations
 
                     b.Property<DateTimeOffset?>("PaidAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PaymentTerms")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("SellerAddress")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("SellerContact")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SellerName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<decimal>("ServiceSubtotal")
                         .HasPrecision(18, 2)
@@ -480,7 +540,9 @@ namespace TheGrassIsGreener.Migrations
 
                     b.HasIndex("InvoiceId");
 
-                    b.HasIndex("ServiceAppointmentId");
+                    b.HasIndex("ServiceAppointmentId")
+                        .IsUnique()
+                        .HasFilter("[ServiceAppointmentId] IS NOT NULL");
 
                     b.HasIndex("ServiceContractId");
 
@@ -563,15 +625,30 @@ namespace TheGrassIsGreener.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<int>("InvoiceId")
                         .HasColumnType("int");
 
                     b.Property<DateTimeOffset>("PaymentDate")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("ReceiptNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("InvoiceId");
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PaymentRecords_OnePendingPerInvoice")
+                        .HasFilter("[GatewayConfirmationStatus] = 0");
 
                     b.ToTable("PaymentRecords");
                 });
@@ -747,6 +824,45 @@ namespace TheGrassIsGreener.Migrations
                     b.HasIndex("ReviewStatus", "BusinessDaySlaDeadline");
 
                     b.ToTable("QuoteRequests");
+                });
+
+            modelBuilder.Entity("TheGrassIsGreener.Models.SecurityAlert", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("AcknowledgedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("AlertType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcknowledgedByEmployeeId");
+
+                    b.HasIndex("AcknowledgedAt", "CreatedAt");
+
+                    b.ToTable("SecurityAlerts");
                 });
 
             modelBuilder.Entity("TheGrassIsGreener.Models.ServiceAppointment", b =>
@@ -944,6 +1060,45 @@ namespace TheGrassIsGreener.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("SystemConfigurations");
+                });
+
+            modelBuilder.Entity("TheGrassIsGreener.Models.TechnicalTicket", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CreatedByEmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByEmployeeId");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("TechnicalTickets");
                 });
 
             modelBuilder.Entity("TheGrassIsGreener.Models.WeatherAlert", b =>
@@ -1154,6 +1309,16 @@ namespace TheGrassIsGreener.Migrations
                     b.Navigation("ReviewedByEmployee");
                 });
 
+            modelBuilder.Entity("TheGrassIsGreener.Models.SecurityAlert", b =>
+                {
+                    b.HasOne("TheGrassIsGreener.Models.EmployeeAccount", "AcknowledgedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("AcknowledgedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AcknowledgedByEmployee");
+                });
+
             modelBuilder.Entity("TheGrassIsGreener.Models.ServiceAppointment", b =>
                 {
                     b.HasOne("TheGrassIsGreener.Models.Crew", "AssignedCrew")
@@ -1211,6 +1376,17 @@ namespace TheGrassIsGreener.Migrations
                     b.Navigation("OriginatingQuoteRequest");
 
                     b.Navigation("Property");
+                });
+
+            modelBuilder.Entity("TheGrassIsGreener.Models.TechnicalTicket", b =>
+                {
+                    b.HasOne("TheGrassIsGreener.Models.EmployeeAccount", "CreatedByEmployee")
+                        .WithMany()
+                        .HasForeignKey("CreatedByEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByEmployee");
                 });
 
             modelBuilder.Entity("TheGrassIsGreener.Models.WeatherAlert", b =>

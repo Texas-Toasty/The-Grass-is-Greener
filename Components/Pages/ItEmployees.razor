@@ -1,0 +1,268 @@
+@page "/it/employees"
+@attribute [Authorize(Roles = "ItSpecialist")]
+@rendermode InteractiveServer
+@inject EmployeeManagementService Employees
+
+<PageTitle>Employee Accounts | The Grass is Greener</PageTitle>
+
+<h1>Employee Accounts</h1>
+<p class="lead">
+    Create, update and deactivate employee accounts and assign roles. A role decides what an employee can do; IT Specialists
+    manage access only and cannot change invoices, payments, contracts or approve customer requests.
+</p>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @(messageIsError ? "alert-danger" : "alert-success")" role="@(messageIsError ? "alert" : "status")">@message</div>
+}
+
+<section class="card mb-4" aria-labelledby="newEmployeeHeading">
+    <div class="card-header"><h2 id="newEmployeeHeading" class="h5 mb-0">Add an employee</h2></div>
+    <div class="card-body">
+        <EditForm Model="newEmployee" OnValidSubmit="CreateAsync" FormName="NewEmployeeForm">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label for="newName" class="form-label">Full name</label>
+                    <InputText id="newName" class="form-control" @bind-Value="newEmployee.FullName" />
+                    <ValidationMessage For="() => newEmployee.FullName" />
+                    @FieldError(nameof(EmployeeInput.FullName))
+                </div>
+                <div class="col-md-4">
+                    <label for="newEmail" class="form-label">Email address</label>
+                    <InputText id="newEmail" type="email" class="form-control" @bind-Value="newEmployee.EmailAddress" />
+                    <ValidationMessage For="() => newEmployee.EmailAddress" />
+                    @FieldError(nameof(EmployeeInput.EmailAddress))
+                </div>
+                <div class="col-md-3">
+                    <label for="newRole" class="form-label">Role</label>
+                    <InputSelect id="newRole" class="form-select" @bind-Value="newEmployee.Role">
+                        @foreach (var role in Enum.GetValues<EmployeeRole>())
+                        {
+                            <option value="@role">@RoleLabel(role)</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary">Add</button>
+                </div>
+            </div>
+        </EditForm>
+    </div>
+</section>
+
+@if (loading)
+{
+    <p><em>Loading employees...</em></p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var employee in employees)
+                {
+                    if (editingId == employee.Id)
+                    {
+                        <tr>
+                            <td><input class="form-control form-control-sm" aria-label="Full name" @bind="editInput.FullName" /></td>
+                            <td><input class="form-control form-control-sm" aria-label="Email address" @bind="editInput.EmailAddress" /></td>
+                            <td colspan="3">
+                                <button type="button" class="btn btn-sm btn-primary me-1" @onclick="() => SaveEditAsync(employee.Id)">Save</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+                                @if (editError is not null)
+                                {
+                                    <span class="text-danger small ms-2">@editError</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        <tr class="@(employee.IsActive ? null : "table-secondary")">
+                            <td>@employee.FullName</td>
+                            <td>@employee.EmailAddress</td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <select class="form-select form-select-sm" aria-label="Role for @employee.FullName"
+                                            @onchange="e => SetRoleDraft(employee.Id, e.Value?.ToString())">
+                                        @foreach (var role in Enum.GetValues<EmployeeRole>())
+                                        {
+                                            <option value="@role" selected="@(RoleDraft(employee) == role)">@RoleLabel(role)</option>
+                                        }
+                                    </select>
+                                    @if (RoleDraft(employee) != employee.Role)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ChangeRoleAsync(employee)">Save role</button>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                @if (employee.IsActive)
+                                {
+                                    <span class="badge text-bg-success">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge text-bg-secondary">Deactivated</span>
+                                }
+                            </td>
+                            <td>
+                                <button type="button" class="btn btn-sm btn-outline-secondary me-1" @onclick="() => BeginEdit(employee)">Edit</button>
+                                @if (employee.IsActive)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeactivateAsync(employee)">Deactivate</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => ReactivateAsync(employee)">Reactivate</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    private IReadOnlyList<EmployeeAccount> employees = [];
+    private readonly Dictionary<int, EmployeeRole> roleDrafts = new();
+    private EmployeeInput newEmployee = new();
+    private IReadOnlyDictionary<string, string> createErrors = new Dictionary<string, string>();
+    private EmployeeInput editInput = new();
+    private int? editingId;
+    private string? editError;
+    private string? message;
+    private bool messageIsError;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task<int> GetActorIdAsync()
+    {
+        var state = AuthenticationStateTask is null ? null : await AuthenticationStateTask;
+        return state is null ? 0 : StaffClaims.GetEmployeeId(state.User) ?? 0;
+    }
+
+    private async Task RefreshAsync()
+    {
+        var result = await Employees.GetEmployeesAsync(await GetActorIdAsync());
+        if (result.Success && result.Data is not null)
+        {
+            employees = result.Data;
+        }
+        else
+        {
+            employees = [];
+            Report(result, null);
+        }
+
+        roleDrafts.Clear();
+        loading = false;
+    }
+
+    private void Report(StaffOperationResult result, string? successFallback)
+    {
+        message = result.Message ?? (result.Success ? successFallback : "That action could not be completed.");
+        messageIsError = !result.Success;
+    }
+
+    private RenderFragment FieldError(string field) => builder =>
+    {
+        if (createErrors.TryGetValue(field, out var error))
+        {
+            builder.OpenElement(0, "div");
+            builder.AddAttribute(1, "class", "text-danger small");
+            builder.AddContent(2, error);
+            builder.CloseElement();
+        }
+    };
+
+    private static string RoleLabel(EmployeeRole role) => role switch
+    {
+        EmployeeRole.OfficeAdministrator => "Office Administrator",
+        EmployeeRole.CrewLeader => "Crew Leader",
+        EmployeeRole.CrewMember => "Crew Member",
+        _ => "IT Specialist"
+    };
+
+    private EmployeeRole RoleDraft(EmployeeAccount employee) =>
+        roleDrafts.TryGetValue(employee.Id, out var draft) ? draft : employee.Role;
+
+    private void SetRoleDraft(int id, string? value)
+    {
+        if (Enum.TryParse<EmployeeRole>(value, out var role))
+            roleDrafts[id] = role;
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Employees.CreateEmployeeAsync(await GetActorIdAsync(), newEmployee);
+        createErrors = result.FieldErrors;
+        Report(result, "Employee created.");
+        if (result.Success)
+        {
+            newEmployee = new EmployeeInput();
+            await RefreshAsync();
+        }
+    }
+
+    private void BeginEdit(EmployeeAccount employee)
+    {
+        editingId = employee.Id;
+        editError = null;
+        editInput = new EmployeeInput { FullName = employee.FullName, EmailAddress = employee.EmailAddress, Role = employee.Role };
+    }
+
+    private void CancelEdit() => editingId = null;
+
+    private async Task SaveEditAsync(int id)
+    {
+        var result = await Employees.UpdateEmployeeAsync(await GetActorIdAsync(), id, editInput);
+        if (result.Success)
+        {
+            editingId = null;
+            Report(result, "Employee updated.");
+            await RefreshAsync();
+        }
+        else
+        {
+            editError = result.FieldErrors.Count > 0 ? string.Join(" ", result.FieldErrors.Values) : result.Message;
+        }
+    }
+
+    private async Task ChangeRoleAsync(EmployeeAccount employee)
+    {
+        var result = await Employees.ChangeRoleAsync(await GetActorIdAsync(), employee.Id, RoleDraft(employee));
+        Report(result, "Role updated.");
+        await RefreshAsync();
+    }
+
+    private async Task DeactivateAsync(EmployeeAccount employee)
+    {
+        var result = await Employees.DeactivateAsync(await GetActorIdAsync(), employee.Id);
+        Report(result, "Employee deactivated.");
+        await RefreshAsync();
+    }
+
+    private async Task ReactivateAsync(EmployeeAccount employee)
+    {
+        var result = await Employees.ReactivateAsync(await GetActorIdAsync(), employee.Id);
+        Report(result, "Employee reactivated.");
+        await RefreshAsync();
+    }
+}

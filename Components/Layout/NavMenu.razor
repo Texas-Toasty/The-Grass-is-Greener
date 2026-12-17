@@ -70,6 +70,26 @@
                         <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Crew Reports &amp; Notifications
                     </NavLink>
                 </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="office/invoices">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Invoice Lookup
+                    </NavLink>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="ItSpecialist">
+            <Authorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="it/health">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> System Health
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="it/employees">
+                        <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Employee Accounts
+                    </NavLink>
+                </div>
             </Authorized>
         </AuthorizeView>
 
@@ -99,6 +119,11 @@
                     <div class="nav-item px-3">
                         <NavLink class="nav-link" href="account/services">
                             <span class="bi bi-calendar-check-nav-menu" aria-hidden="true"></span> My Services &amp; Schedule
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="account/invoices">
+                            <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> My Invoices
                         </NavLink>
                     </div>
                 </AuthorizeView>

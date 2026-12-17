@@ -1,0 +1,63 @@
+@page "/account/invoices/{InvoiceId:int}/receipt"
+@attribute [Authorize(Roles = "Customer")]
+@rendermode InteractiveServer
+@inject AuthenticationStateProvider AuthStateProvider
+@inject BillingService Billing
+
+<PageTitle>Payment Receipt | The Grass is Greener</PageTitle>
+
+@if (loading)
+{
+    <p><em>Loading receipt...</em></p>
+}
+else if (receipt is null)
+{
+    <div class="alert alert-danger" role="alert">@(loadError ?? "No receipt is available for this invoice.")</div>
+    <a href="/account/invoices">Back to my invoices</a>
+}
+else
+{
+    <h1>Payment Receipt</h1>
+    <div class="alert alert-success" role="status">Payment received. Thank you!</div>
+
+    <dl class="row">
+        <dt class="col-sm-3">Receipt number</dt>
+        <dd class="col-sm-9">@receipt.Payment.ReceiptNumber</dd>
+        <dt class="col-sm-3">Invoice</dt>
+        <dd class="col-sm-9">@receipt.Invoice.InvoiceNumber</dd>
+        <dt class="col-sm-3">Amount paid</dt>
+        <dd class="col-sm-9">@receipt.Payment.AmountPaid.ToString("C")</dd>
+        <dt class="col-sm-3">Payment date</dt>
+        <dd class="col-sm-9">@BusinessTime.ToCentral(receipt.Payment.PaymentDate).ToString("MMM d, yyyy h:mm tt") (Central)</dd>
+    </dl>
+
+    <InvoiceDocument Invoice="receipt.Invoice" />
+
+    <a href="/account/invoices">&larr; All invoices</a>
+}
+
+@code {
+    [Parameter]
+    public int InvoiceId { get; set; }
+
+    private bool loading = true;
+    private string? loadError;
+    private InvoiceReceipt? receipt;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idClaim = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!authState.User.IsInRole("Customer") || !int.TryParse(idClaim, out var customerId))
+        {
+            loadError = "Unable to verify your signed-in customer account.";
+            loading = false;
+            return;
+        }
+
+        var result = await Billing.GetReceiptAsync(customerId, InvoiceId);
+        receipt = result.Success ? result.Data : null;
+        loadError = result.Success ? null : result.Message;
+        loading = false;
+    }
+}

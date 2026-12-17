@@ -8,6 +8,7 @@ namespace TheGrassIsGreener.Models;
 /// Represents a payment attempt or confirmed payment recorded against an invoice (Section 3.8, SI-01).
 /// </summary>
 [Table("PaymentRecords")]
+[Index(nameof(IdempotencyKey), IsUnique = true)]
 public class PaymentRecord
 {
     [Key]
@@ -37,4 +38,15 @@ public class PaymentRecord
 
     [MaxLength(500)]
     public string? FailureReason { get; set; }
+
+    /// <summary>
+    /// Unique per payment submission. A repeated submission with the same key can never create a second charge
+    /// (FR-06 error handling: prevent duplicate charges on accidental double-submission).
+    /// </summary>
+    [MaxLength(64)]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Issued only after the gateway authorizes the payment (UC-05).</summary>
+    [MaxLength(40)]
+    public string? ReceiptNumber { get; set; }
 }
